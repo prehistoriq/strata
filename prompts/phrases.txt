@@ -1,0 +1,1 @@
+File: {FILE}, function {NAME}. Write a phrase for each slot. The skeleton (if / for / try / throw) is added around your phrase; do not repeat "if", "for" or "throw".

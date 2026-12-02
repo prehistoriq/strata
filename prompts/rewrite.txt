@@ -1,0 +1,13 @@
+Below is pseudocode of function {NAME} ({FILE}), one numbered line each. Rewrite it one level higher, in about {WANT} lines. Each new line covers a run of consecutive lines below ("from".."to", inclusive), and together the new lines cover every line once, in order.
+- Keep the shape of code: keep loops and try/catch that hold several steps as their own lines with their body indented; merge guards, setup runs and small steps.
+- A new line that covers a block header (a line ending with ":") must cover its whole block, or only the header (then the body lines stay as their own lines, indented).
+- indent is the nesting level of the new line (0 = function body).
+- Each line is at most {MAXLEN} characters and one step. Never chain steps with ";". When you merge lines, name what they achieve together, shorter, not a list of them.
+- "text" is one line: no line breaks.
+- Lines marked ⟨added: …⟩ or ⟨removed: …⟩ changed: the new line that covers them must name at least one of those names or values.
+- Lines marked ⟨changed here: …⟩ hold a value that changed inside the statement (an argument, a field, a modifier): the new line that covers them must show those values (all names listed for one change) as written, in place.
+- A name written the way code writes it (name(...), a.b, camelCase, CONSTANT, <Tag>) must be a real name from this code; never invent helper names.
+- In changed code, keep the operator on a name: "!x" or "not x", "x if defined" for x !== undefined, "a ?? b" (never "or" for ??).
+- Describe only this version of the code. Never compare with another version: no "without", "no longer", "instead", "now", "new", "was".
+- In "name = ...", name must be a name the covered code assigns.
+- Never hide a return: every "return" below stays visible at this level.

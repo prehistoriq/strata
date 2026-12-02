@@ -1,0 +1,76 @@
+# Publishes a GitHub release with strata binaries for Linux and macOS when a tag v* is pushed:
+#   git tag v0.1.0 && git push origin v0.1.0
+# tree-sitter is C code (cgo), so each target is built with that OS's C toolchain, not cross-compiled from one runner.
+# Linux builds on Ubuntu 22.04, so the binary runs on glibc 2.35 and newer.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64, runner: ubuntu-22.04 }
+          - { goos: linux, goarch: arm64, runner: ubuntu-22.04-arm }
+          - { goos: darwin, goarch: arm64, runner: macos-latest }
+          # Intel Mac: built on the Apple silicon runner, with clang targeting x86_64
+          - { goos: darwin, goarch: amd64, runner: macos-latest, cc: 'clang -arch x86_64' }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test
+        if: ${{ !matrix.cc }}
+        run: go test -count=1 ./...
+      - name: Build
+        env:
+          CGO_ENABLED: '1'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CC: ${{ matrix.cc || 'cc' }}
+        run: |
+          go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/strata ./cmd/strata
+          file dist/strata
+      - name: Check the binary runs
+        if: ${{ !matrix.cc }}
+        run: dist/strata version
+      - name: Package
+        run: |
+          name=strata_${GITHUB_REF_NAME}_${{ matrix.goos }}_${{ matrix.goarch }}
+          cp README.md LICENSE dist/
+          tar -czf "$name.tar.gz" -C dist strata README.md LICENSE
+          echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        working-directory: assets
+        run: sha256sum *.tar.gz > checksums.txt && cat checksums.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

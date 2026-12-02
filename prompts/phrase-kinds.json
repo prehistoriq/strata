@@ -1,0 +1,14 @@
+{
+  "run": "one pseudo statement for these statements (e.g. \"client = retryingClient(http, quota, region)\" or \"log cost\")",
+  "tail": "the code that follows a function body in the same call (more arguments, a dependency list), as one short pseudo statement starting with \"… \"",
+  "host": "one pseudo statement for this statement; the function bodies shown as { … } are written out below it, so name what the statement does with them (e.g. \"openStream = (url, request, options)\" or \"on stream result\" or \"return client with openStream\")",
+  "guard": "the condition only, in words (e.g. \"past deadline\", \"no API key and no options.client\")",
+  "if": "the condition only, in words",
+  "elseif": "the condition only, in words",
+  "loop": "the loop head only (e.g. \"attempt in 1..maxAttempts\", \"each call in calls\")",
+  "switch": "what is switched on only, a few words (e.g. \"event kind\", \"type of node\")",
+  "with": "what is opened or held only, a few words (e.g. \"the lock\", \"temp file as out\")",
+  "case": "the case's values or condition only, a few words (e.g. \"a closed or merged PR\")",
+  "throw": "what is thrown, a few words (e.g. \"attempt limit exhausted\")",
+  "return": "what is returned, a few words"
+}

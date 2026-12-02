@@ -1,0 +1,1590 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:strata:schema:v1",
+  "title": "strata/v1",
+  "description": "The documents strata writes with --output json. Each has schema \"strata/v1\" and a kind. See docs/OUTPUT.md.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/buildDoc"
+    },
+    {
+      "$ref": "#/$defs/buildsDoc"
+    },
+    {
+      "$ref": "#/$defs/historyDoc"
+    },
+    {
+      "$ref": "#/$defs/planDoc"
+    },
+    {
+      "$ref": "#/$defs/errorDoc"
+    },
+    {
+      "$ref": "#/$defs/parseDoc"
+    },
+    {
+      "$ref": "#/$defs/diffDoc"
+    }
+  ],
+  "$defs": {
+    "schema": {
+      "const": "strata/v1"
+    },
+    "oid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "usd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "lineNo": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "fnId": {
+      "type": "string",
+      "pattern": "^F[0-9]+$"
+    },
+    "status": {
+      "enum": [
+        "changed",
+        "new",
+        "deleted"
+      ]
+    },
+    "pr": {
+      "type": "object",
+      "required": [
+        "host",
+        "owner",
+        "repo",
+        "number"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": [
+        "base",
+        "head",
+        "pr"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "$ref": "#/$defs/oid"
+        },
+        "head": {
+          "$ref": "#/$defs/oid"
+        },
+        "pr": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/pr"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "fnEntry": {
+      "type": "object",
+      "required": [
+        "file",
+        "name",
+        "status",
+        "changedLines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "changedLines": {
+          "$ref": "#/$defs/count"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "estimate": {
+          "$ref": "#/$defs/usd"
+        }
+      }
+    },
+    "fileLines": {
+      "type": "object",
+      "required": [
+        "file",
+        "lines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "lines": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "leftOut": {
+      "type": "object",
+      "required": [
+        "functions",
+        "outside",
+        "unsupported"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fnEntry"
+          }
+        },
+        "outside": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fileLines"
+          }
+        },
+        "unsupported": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fileLines"
+          }
+        }
+      }
+    },
+    "buildDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "build",
+        "change",
+        "leftOut",
+        "upper",
+        "intent",
+        "functions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "const": "build"
+        },
+        "build": {
+          "$ref": "#/$defs/buildInfo"
+        },
+        "change": {
+          "$ref": "#/$defs/change"
+        },
+        "leftOut": {
+          "$ref": "#/$defs/leftOut"
+        },
+        "upper": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/upperInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intent": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/intent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/function"
+          }
+        }
+      }
+    },
+    "buildInfo": {
+      "type": "object",
+      "required": [
+        "commit",
+        "ref",
+        "created",
+        "engine",
+        "model",
+        "prompts",
+        "rule3",
+        "cost",
+        "calls",
+        "cached",
+        "frozen"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "$ref": "#/$defs/oid"
+        },
+        "parent": {
+          "$ref": "#/$defs/oid"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^refs/strata/"
+        },
+        "created": {
+          "$ref": "#/$defs/time"
+        },
+        "engine": {
+          "type": "string"
+        },
+        "binary": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "models": {
+          "$ref": "#/$defs/strings",
+          "description": "the models whose text may be in the build, when not only model"
+        },
+        "prompts": {
+          "type": "string"
+        },
+        "rule3": {
+          "enum": [
+            "fn",
+            "hunk",
+            "moved"
+          ]
+        },
+        "cost": {
+          "$ref": "#/$defs/usd"
+        },
+        "costUnknown": {
+          "const": true,
+          "description": "a call came without its price, so cost is too low"
+        },
+        "calls": {
+          "$ref": "#/$defs/count"
+        },
+        "cached": {
+          "$ref": "#/$defs/count"
+        },
+        "frozen": {
+          "$ref": "#/$defs/count"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "upperInfo": {
+      "type": "object",
+      "required": [
+        "version",
+        "prompts",
+        "cost",
+        "calls",
+        "cached",
+        "misses"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "prompts": {
+          "type": "string"
+        },
+        "cost": {
+          "$ref": "#/$defs/usd"
+        },
+        "calls": {
+          "$ref": "#/$defs/count"
+        },
+        "cached": {
+          "$ref": "#/$defs/count"
+        },
+        "misses": {
+          "$ref": "#/$defs/strings"
+        },
+        "intro": {
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "kind": {
+          "const": "summary"
+        }
+      }
+    },
+    "quote": {
+      "type": "object",
+      "required": [
+        "source",
+        "name",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "the id of an intent source; empty when no source has that name"
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "quotes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/quote"
+      }
+    },
+    "intent": {
+      "type": "object",
+      "required": [
+        "pr",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pr": {
+          "$ref": "#/$defs/quotes"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^S[0-9]+$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "function": {
+                "$ref": "#/$defs/fnId"
+              }
+            }
+          }
+        }
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": [
+        "id",
+        "file",
+        "name",
+        "status",
+        "signature",
+        "base",
+        "head",
+        "code",
+        "levels",
+        "notes",
+        "stats"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/fnId"
+        },
+        "file": {
+          "type": "string"
+        },
+        "baseFile": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "movedFrom": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "object",
+          "required": [
+            "base",
+            "head"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "head": {
+              "type": "string"
+            }
+          }
+        },
+        "base": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "head": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/codeDiff"
+        },
+        "levels": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/level"
+          }
+        },
+        "notes": {
+          "type": "object",
+          "required": [
+            "fallbacks",
+            "ruleMisses",
+            "aligned"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fallbacks": {
+              "$ref": "#/$defs/strings"
+            },
+            "ruleMisses": {
+              "$ref": "#/$defs/strings"
+            },
+            "aligned": {
+              "$ref": "#/$defs/strings"
+            }
+          }
+        },
+        "stats": {
+          "type": "object",
+          "required": [
+            "addedLines",
+            "deletedLines",
+            "calls",
+            "cached",
+            "frozen",
+            "cost"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "addedLines": {
+              "$ref": "#/$defs/count"
+            },
+            "deletedLines": {
+              "$ref": "#/$defs/count"
+            },
+            "calls": {
+              "$ref": "#/$defs/count"
+            },
+            "cached": {
+              "$ref": "#/$defs/count"
+            },
+            "frozen": {
+              "$ref": "#/$defs/count"
+            },
+            "cost": {
+              "$ref": "#/$defs/usd"
+            }
+          }
+        }
+      }
+    },
+    "side": {
+      "type": "object",
+      "required": [
+        "start",
+        "end",
+        "code",
+        "levels"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/lineNo"
+        },
+        "end": {
+          "$ref": "#/$defs/lineNo"
+        },
+        "code": {
+          "type": "object",
+          "required": [
+            "start",
+            "lines"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "$ref": "#/$defs/lineNo"
+            },
+            "lines": {
+              "$ref": "#/$defs/strings"
+            }
+          }
+        },
+        "levels": {
+          "type": "object",
+          "required": [
+            "1",
+            "2",
+            "3"
+          ],
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[123]$": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/line"
+              }
+            }
+          }
+        }
+      }
+    },
+    "line": {
+      "type": "object",
+      "required": [
+        "text",
+        "indent",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "indent": {
+          "$ref": "#/$defs/count"
+        },
+        "start": {
+          "$ref": "#/$defs/lineNo"
+        },
+        "end": {
+          "$ref": "#/$defs/lineNo"
+        },
+        "from": {
+          "$ref": "#/$defs/index"
+        },
+        "to": {
+          "$ref": "#/$defs/index"
+        },
+        "fixed": {
+          "type": "boolean"
+        },
+        "named": {
+          "type": "boolean"
+        },
+        "plain": {
+          "type": "boolean"
+        },
+        "aligned": {
+          "type": "boolean"
+        },
+        "fallback": {
+          "type": "boolean"
+        },
+        "delta": {
+          "$ref": "#/$defs/strings"
+        },
+        "deltaCode": {
+          "type": "string"
+        }
+      },
+      "dependentRequired": {
+        "from": [
+          "to"
+        ],
+        "to": [
+          "from"
+        ]
+      }
+    },
+    "codeDiff": {
+      "type": "object",
+      "required": [
+        "added",
+        "deleted",
+        "hunks",
+        "headToBase",
+        "changedHeadToBase"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lineNo"
+          }
+        },
+        "deleted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lineNo"
+          }
+        },
+        "hunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "baseStart",
+              "baseCount",
+              "headStart",
+              "headCount"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "baseStart": {
+                "$ref": "#/$defs/lineNo"
+              },
+              "baseCount": {
+                "$ref": "#/$defs/count"
+              },
+              "headStart": {
+                "$ref": "#/$defs/lineNo"
+              },
+              "headCount": {
+                "$ref": "#/$defs/count"
+              }
+            }
+          }
+        },
+        "headToBase": {
+          "$ref": "#/$defs/lineMap"
+        },
+        "changedHeadToBase": {
+          "$ref": "#/$defs/lineMap"
+        }
+      }
+    },
+    "lineMap": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/lineNo"
+      }
+    },
+    "level": {
+      "type": "object",
+      "required": [
+        "level",
+        "entries"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            1,
+            2,
+            3
+          ]
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entry"
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "op",
+        "base",
+        "head"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "same",
+            "changed",
+            "new",
+            "removed",
+            "below",
+            "regroup"
+          ]
+        },
+        "base": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/index"
+          }
+        },
+        "head": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/index"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "mark"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "mark": {
+                "enum": [
+                  "removed",
+                  "added",
+                  "context",
+                  "below"
+                ]
+              },
+              "base": {
+                "$ref": "#/$defs/index"
+              },
+              "head": {
+                "$ref": "#/$defs/index"
+              }
+            }
+          }
+        }
+      }
+    },
+    "buildsDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "builds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "const": "builds"
+        },
+        "builds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "name",
+              "pr",
+              "commit",
+              "created",
+              "subject"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "pr": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/pr"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "base": {
+                "$ref": "#/$defs/oid"
+              },
+              "head": {
+                "$ref": "#/$defs/oid"
+              },
+              "commit": {
+                "$ref": "#/$defs/oid"
+              },
+              "created": {
+                "$ref": "#/$defs/time"
+              },
+              "subject": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "historyDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "ref",
+        "builds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "const": "history"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "builds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "commit",
+              "created",
+              "subject"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "commit": {
+                "$ref": "#/$defs/oid"
+              },
+              "parent": {
+                "$ref": "#/$defs/oid"
+              },
+              "created": {
+                "$ref": "#/$defs/time"
+              },
+              "subject": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "planDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "change",
+        "functions",
+        "leftOut",
+        "changedFunctions",
+        "estimate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "const": "plan"
+        },
+        "change": {
+          "$ref": "#/$defs/change"
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fnEntry"
+          }
+        },
+        "leftOut": {
+          "$ref": "#/$defs/leftOut"
+        },
+        "changedFunctions": {
+          "$ref": "#/$defs/count"
+        },
+        "estimate": {
+          "$ref": "#/$defs/usd"
+        }
+      }
+    },
+    "errorDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "const": "error"
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "message"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "range": {
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/lineNo"
+        },
+        "end": {
+          "$ref": "#/$defs/lineNo"
+        }
+      }
+    },
+    "parseDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "file",
+        "language",
+        "lines",
+        "functions",
+        "names"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "const": "parse"
+        },
+        "file": {
+          "type": "string"
+        },
+        "rev": {
+          "$ref": "#/$defs/oid"
+        },
+        "language": {
+          "type": "string",
+          "description": "the language the file was read as (typescript, tsx, javascript, \u2026); new languages add values"
+        },
+        "lines": {
+          "$ref": "#/$defs/count"
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "start",
+              "end",
+              "signature",
+              "slots"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "member": {
+                "type": "string"
+              },
+              "start": {
+                "$ref": "#/$defs/lineNo"
+              },
+              "end": {
+                "$ref": "#/$defs/lineNo"
+              },
+              "signature": {
+                "type": "string"
+              },
+              "slots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "kind",
+                    "depth",
+                    "start",
+                    "end",
+                    "line"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "depth": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "start": {
+                      "$ref": "#/$defs/lineNo"
+                    },
+                    "end": {
+                      "$ref": "#/$defs/lineNo"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "exit": {
+                      "type": "string"
+                    },
+                    "condition": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "names": {
+          "type": "object",
+          "required": [
+            "bindings",
+            "refs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "bindings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "line",
+                  "kind",
+                  "scope",
+                  "function",
+                  "isFunction",
+                  "declaration"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/index"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "$ref": "#/$defs/lineNo"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "$ref": "#/$defs/range"
+                  },
+                  "function": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/range"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "isFunction": {
+                    "type": "boolean"
+                  },
+                  "module": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "declaration": {
+                    "$ref": "#/$defs/range"
+                  }
+                }
+              }
+            },
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "line",
+                  "binding",
+                  "write",
+                  "call",
+                  "member",
+                  "object"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "$ref": "#/$defs/lineNo"
+                  },
+                  "binding": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/index"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "write": {
+                    "type": "boolean"
+                  },
+                  "call": {
+                    "type": "boolean"
+                  },
+                  "member": {
+                    "type": "boolean"
+                  },
+                  "object": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/index"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "diffDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "change",
+        "functions",
+        "outside",
+        "unsupported"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "const": "diff"
+        },
+        "change": {
+          "$ref": "#/$defs/change"
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "name",
+              "status",
+              "changedLines",
+              "base",
+              "head",
+              "code",
+              "spans"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "baseFile": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/status"
+              },
+              "movedFrom": {
+                "type": "string"
+              },
+              "changedLines": {
+                "$ref": "#/$defs/count"
+              },
+              "base": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "start",
+                      "end",
+                      "signature"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "start": {
+                        "$ref": "#/$defs/lineNo"
+                      },
+                      "end": {
+                        "$ref": "#/$defs/lineNo"
+                      },
+                      "signature": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "head": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "start",
+                      "end",
+                      "signature"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "start": {
+                        "$ref": "#/$defs/lineNo"
+                      },
+                      "end": {
+                        "$ref": "#/$defs/lineNo"
+                      },
+                      "signature": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "code": {
+                "$ref": "#/$defs/codeDiff"
+              },
+              "spans": {
+                "type": "object",
+                "required": [
+                  "base",
+                  "head"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "base": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "line",
+                        "last",
+                        "tokens",
+                        "need"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "$ref": "#/$defs/lineNo"
+                        },
+                        "last": {
+                          "$ref": "#/$defs/lineNo"
+                        },
+                        "tokens": {
+                          "$ref": "#/$defs/strings"
+                        },
+                        "need": {
+                          "$ref": "#/$defs/strings"
+                        }
+                      }
+                    }
+                  },
+                  "head": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "line",
+                        "last",
+                        "tokens",
+                        "need"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "$ref": "#/$defs/lineNo"
+                        },
+                        "last": {
+                          "$ref": "#/$defs/lineNo"
+                        },
+                        "tokens": {
+                          "$ref": "#/$defs/strings"
+                        },
+                        "need": {
+                          "$ref": "#/$defs/strings"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "outside": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fileLines"
+          }
+        },
+        "unsupported": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fileLines"
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "sections"
+      ],
+      "additionalProperties": false,
+      "description": "The one-call summary over level 1. The text view prints it without the citations.",
+      "properties": {
+        "intro": {
+          "$ref": "#/$defs/sumLine"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sumSection"
+          }
+        },
+        "problems": {
+          "$ref": "#/$defs/strings"
+        },
+        "leftOut": {
+          "$ref": "#/$defs/strings"
+        },
+        "locks": {
+          "$ref": "#/$defs/strings"
+        },
+        "noLevels": {
+          "$ref": "#/$defs/strings"
+        }
+      }
+    },
+    "sumSection": {
+      "type": "object",
+      "required": [
+        "kind",
+        "heading",
+        "lines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "theme",
+            "review",
+            "other"
+          ]
+        },
+        "heading": {
+          "type": "string"
+        },
+        "cites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sumCite"
+          }
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sumLine"
+          }
+        }
+      }
+    },
+    "sumLine": {
+      "type": "object",
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "text",
+            "before",
+            "now",
+            "item"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "cites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sumCite"
+          }
+        }
+      }
+    },
+    "sumCite": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a summary line rests on: a level-1 entry (fn: a function id, entry: the index into its levels[0].entries), head lines of a file (path, start, end), or an author source (source: S1, S2, \u2026).",
+      "properties": {
+        "fn": {
+          "type": "string"
+        },
+        "entry": {
+          "$ref": "#/$defs/count"
+        },
+        "path": {
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/count"
+        },
+        "end": {
+          "$ref": "#/$defs/count"
+        },
+        "source": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
