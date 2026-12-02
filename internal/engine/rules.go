@@ -74,6 +74,10 @@ func OwnSide(ctx *Ctx, text string, lines []string, s, e int) []string {
 		}
 		// a guard ("if (...) return") at the top counts: its return is conditional, not inside a callback
 		ok := x.TreeReturns && returnsAt(ctx.Slots, s, e)
+		// an arrow's expression body is a return slot of its own: it returns with no "return" in its code
+		for _, sl := range ctx.Slots {
+			ok = ok || (sl.Kind == "return" && sl.S == s && sl.E == e)
+		}
 		for _, l := range body {
 			if !x.TreeReturns && js.SearchNonSpace(l) == top && x.TopReturn.MatchString(l) {
 				ok = true

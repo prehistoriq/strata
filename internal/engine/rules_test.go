@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/prehistoriq/strata/internal/diff"
+	"github.com/prehistoriq/strata/internal/lang"
 	"github.com/prehistoriq/strata/internal/lang/ts"
 	"github.com/prehistoriq/strata/internal/levels"
 )
@@ -118,6 +119,11 @@ func TestOwnSide(t *testing.T) {
 	R := []string{"    const stream = inner.openStream(url, {", "      onChunk: () => {", "        return chunk", "      },", "    })", "    return stream"}
 	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "return inner.openStream with capped options:", R, 1, 5), `does not return here`)
 	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "return stream", R, 6, 6), []string(nil))
+	// an expression-bodied arrow: its one slot is a return, though its code has no "return"
+	A := []string{"const size = (h: Headers) => Math.max(0, Number(h.get('content-length')) || 0)"}
+	arrow := []*lang.Slot{{ID: "s0", Kind: "return", Depth: 1, S: 1, E: 1}}
+	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon, Slots: arrow}, "return content-length header as number", A, 1, 1), []string(nil))
+	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "return content-length header as number", A, 1, 1), `does not return here`)
 }
 
 func toks(sp []Span) [][]string {
