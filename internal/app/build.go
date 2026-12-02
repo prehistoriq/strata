@@ -306,7 +306,13 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 	prior := map[string]*levels.Data{}
 	var priorModels []string // the models whose text the earlier build may hold
 	if !opt.Fresh {
-		if parent = repo.Ref(PairRef(base, head)); parent != "" {
+		parent = repo.Ref(PairRef(base, head))
+		if parent == "" && prRef != nil {
+			// a new push to the PR: build on the PR's last build, so lines over code the push did not touch keep
+			// their words, and the PR's builds form one history
+			parent = repo.Ref(PRRef(prRef))
+		}
+		if parent != "" {
 			if pb, err := store.Read(objs, parent); err == nil {
 				for _, d := range pb.Funcs {
 					prior[d.File+"\x00"+d.Fn] = d

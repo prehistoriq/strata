@@ -39,7 +39,7 @@ The system does not explain the code. It does not tell if the code is correct.
 | cache | A file that keeps each model answer. The same question gets the same answer again. |
 | freeze | A build mode that keeps the lines of an earlier build where they are still correct. |
 | build | The levels of all changed functions of one pair (base, head). One build is one git commit. |
-| rebuild | A build of a pair that has a build. The earlier build is its parent commit, and its lines are frozen. |
+| rebuild | A build of a pair that has a build, or of a PR that has a build. The earlier build is its parent commit, and its lines are frozen. |
 | entry | One row of a function's level-1 diff: a level-1 line of base and of head, paired, with its mark. |
 | summary | The text above level 1 (section 4.8): a short account of the whole change for a reviewer, written in one model call from the level-1 entries, the diff and the authors' words. In the JSON it is `upper.summary`. |
 | citation | A reference at the end of a summary sentence to what it rests on: a level-1 entry (`[F3#2]`: the second entry of function F3), lines of a file (`[path:12-30]`), a whole file (`[path]`) or an author source (`[S2]`). The builder checks citations and keeps them in the JSON; the text does not show them. |
@@ -86,7 +86,7 @@ These options control a build:
 | `--max-cost` | The cost limit in US dollars. The command asks before a build that can cost more. When the cost of the levels reaches the limit during the build, the command starts no more functions and does not ask the model for the summary. The default is 5. |
 | `--max-calls` | When the build has sent this number of prompts, the command starts no more functions and does not ask the model for the summary. The command completes the functions that have started, so the total can be higher. The default is no limit. Use it for a model that does not report its cost (section 3.1). |
 | `--fn` | Build only the function with this name. |
-| `--fresh` | Do not use the earlier build of the pair. |
+| `--fresh` | Do not use the earlier build of the pair or the PR. |
 | `--dry-run` | Show the functions and the maximum cost, and stop. With `--output json`, the result is a document of kind `plan`. |
 | `--prompts` | A folder of prompt files that replace the built-in prompts. |
 | `--rule3` | The scope of the rule "Changed names": `fn` (default), `hunk`, or `moved`. |
@@ -402,7 +402,9 @@ A rebuild keeps the lines of the earlier build, also when `--model` names a diff
 only the other lines, and the build lists all the models (`models` in the JSON). With `--fresh`, the command keeps no line of the
 earlier build, but it uses the cache.
 
-1. The command reads the earlier build of the pair. This build becomes the parent of the new commit.
+1. The command reads the earlier build of the pair. If the pair has no build, and the build is for a PR, the command
+   reads the last build of the PR. This occurs after a new push to the PR. This build becomes the parent of the new
+   commit.
 2. The command takes each earlier line that covers the same code.
 3. The command keeps the line if it passes the current rules, or if the earlier build repaired it in the same way.
 4. The model writes only the other lines. The command gives the model the earlier line, and asks it to keep its

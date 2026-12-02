@@ -142,7 +142,8 @@ stable, so a rebuild changes only what a change in the code or the rules touched
 
 - **Cache:** model answers are cached by input; a rebuild of the same code with the same rules makes no calls.
 - **Freeze:** a rebuild of a pair is frozen on its earlier build (the parent commit): every earlier line that still
-  covers the same code and passes the current rules stays. Only what changed is written again;
+  covers the same code and passes the current rules stays. A PR's new push is a new pair; it is frozen on the PR's
+  last build, so a reviewer who comes back after a push reads the same words for the code that did not change. Only what changed is written again;
   `git diff <build1> <build2>` lists exactly those lines.
 
 ## 6. Decisions

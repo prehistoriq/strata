@@ -123,7 +123,8 @@ messages, changed doc comments). `--no-upper` skips it. Every sentence is checke
 (`docs/HOW-IT-WORKS.md` section 4.8); the citations are in the JSON (`upper.summary`), not in the text.
 
 Building a pair that already has a build rebuilds on it: earlier lines stay where they still pass the rules, and
-only what a change touched goes to the model. `--fresh` starts over.
+only what a change touched goes to the model. A PR that gets a new push rebuilds on the PR's last build the same
+way, so lines over code the push did not touch keep their words. `--fresh` starts over.
 
 `init` builds levels 3, 2 and 1 of every function at one revision, as if each were new: a rough picture of the
 whole code, in batched calls, for less than building the functions one by one. `--path` limits it to some
