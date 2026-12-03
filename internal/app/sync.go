@@ -20,6 +20,9 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	if rev == "" {
 		rev = "HEAD"
 	}
+	if len(opt.Fns) > 0 {
+		return nil, fmt.Errorf("sync builds the whole tree; --fn is for init")
+	}
 	head, err := repo.RevParse(rev)
 	if err != nil {
 		return nil, err
@@ -54,9 +57,9 @@ func nearestTree(repo *gitx.Repo, head string) (string, error) {
 	if len(has) == 0 {
 		return "", nil
 	}
-	revs, err := repo.Run("rev-list", head+"^@") // all ancestors, newest first
+	revs, err := repo.Run("rev-list", head+"^@") // all ancestors, newest first (none for a root commit)
 	if err != nil {
-		return "", nil // a root commit has no parents
+		return "", err
 	}
 	for _, c := range strings.Fields(revs) {
 		if has[c] {

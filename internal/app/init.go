@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -178,11 +177,14 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	}
 	// --from: carry the earlier commit's tree forward; only functions whose code changed go to the model
 	var carried []*levels.Data
-	var carriedSrc []string // each carried function's file, for its blob
-	var headModels []string // the models of the builds whose heads were taken
-	changeCalls, changeCost := 0, 0.0
+	var carriedSrc []string                                                  // each carried function's file, for its blob
+	var headModels []string                                                  // the models of the builds whose heads were taken
+	changeCalls, changeCached, changeCost, changeUnknown := 0, 0, 0.0, false // the build of changed functions (init --from)
 	var fromTree *store.Build
 	if opt.From != "" {
+		if len(opt.Fns) > 0 {
+			return nil, fmt.Errorf("--fn cannot be used with --from: the other functions would not be carried forward")
+		}
 		if fromTree, err = readTree(repo, opt.From); err != nil {
 			return nil, err
 		}
@@ -236,37 +238,36 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 				k := f.File + "\x00" + f.Name
 				only[k] = true
 				if h := closestHead(heads[k], f); h != nil {
-					hp[k] = h.d
+					hp[k] = moved(h.d, f.S-h.d.Head.S, f.Lines) // at the function's lines now
 					headModels = append(headModels, h.models...)
 				}
 			}
+			// the same --max-cost and --max-calls as the batched build below, which gets what is left
 			cb, err := Build(repo, fromTree.Meta.Head, head, nil, Options{Model: opt.Model, Asker: opt.Asker, Jobs: opt.Jobs, MaxFns: len(asChange),
-				MaxLines: opt.MaxLines, MaxCost: opt.MaxCost, MaxCalls: opt.MaxCalls, Yes: true, Prompts: opt.Prompts, NoUpper: true,
-				Tests: true, Only: only, HeadPrior: hp, Log: lineWriter(logf)})
+				MaxLines: opt.MaxLines, MaxCost: opt.MaxCost, MaxCalls: opt.MaxCalls, Yes: opt.Yes, Prompts: opt.Prompts, NoUpper: true,
+				Tests: true, Only: only, HeadPrior: hp, Scratch: true, Log: lineWriter(logf)})
 			if err != nil {
-				logf("building the changed functions as changes failed (%v); building them whole", err)
-				fresh = rest
-			} else {
-				changeCalls, changeCost = cb.Meta.Calls, cb.Meta.Cost
-				headModels = append(headModels, cb.Meta.Wrote()...)
-				got := map[string]*levels.Data{}
-				for _, d := range cb.Funcs {
-					if d.Head != nil && d.Status != "deleted" && len(d.Head.Levels[3]) > 0 {
-						got[d.File+"\x00"+d.Fn] = d
-					}
+				return nil, fmt.Errorf("building the changed functions as changes: %w", err)
+			}
+			changeCalls, changeCached, changeCost, changeUnknown = cb.Meta.Calls, cb.Meta.Cached, cb.Meta.Cost, cb.Meta.CostUnknown
+			headModels = append(headModels, cb.Meta.Wrote()...)
+			got := map[string]*levels.Data{}
+			for _, d := range cb.Funcs {
+				if d.Head != nil && d.Status != "deleted" && len(d.Head.Levels[3]) > 0 {
+					got[d.File+"\x00"+d.Fn] = d
 				}
-				for _, f := range asChange {
-					d := got[f.File+"\x00"+f.Name]
-					if d == nil {
-						fresh = append(fresh, f)
-						continue
-					}
-					n := treeNode(f.File, f.Name, d, "head")
-					carried = append(carried, moved(n, f.S-n.Head.S, f.Lines))
-					carriedSrc = append(carriedSrc, strings.Join(f.Lines, "\n"))
-					size -= float64(f.E - f.S + 1)
-					asChanges++
+			}
+			for _, f := range asChange {
+				d := got[f.File+"\x00"+f.Name]
+				if d == nil {
+					fresh = append(fresh, f)
+					continue
 				}
+				n := treeNode(f.File, f.Name, d, "head")
+				carried = append(carried, moved(n, f.S-n.Head.S, f.Lines))
+				carriedSrc = append(carriedSrc, strings.Join(f.Lines, "\n"))
+				size -= float64(f.E - f.S + 1)
+				asChanges++
 			}
 		}
 		logf("from the tree of %s: %d functions kept, %d from builds of changes, %d built as changes, %d to build", fromTree.Meta.Head[:12], len(carried)-fromBuilds-asChanges, fromBuilds, asChanges, len(fresh))
@@ -280,9 +281,9 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	}
 	meta.Model = m.Name()
 	maxCost := opt.MaxCost
-	if opt.MaxCost > 0 && est > opt.MaxCost && !opt.Yes {
-		if !confirm(fmt.Sprintf("This may cost about $%.2f, over --max-cost $%.2f. Build anyway?", est, opt.MaxCost)) {
-			return nil, fmt.Errorf("estimated cost $%.2f is over --max-cost $%.2f (pass --yes, or a higher --max-cost)", est, opt.MaxCost)
+	if opt.MaxCost > 0 && changeCost+est > opt.MaxCost && !opt.Yes {
+		if !confirm(fmt.Sprintf("This may cost about $%.2f more ($%.2f spent so far), over --max-cost $%.2f. Build anyway?", est, changeCost, opt.MaxCost)) {
+			return nil, fmt.Errorf("estimated cost $%.2f is over --max-cost $%.2f (pass --yes, or a higher --max-cost)", changeCost+est, opt.MaxCost)
 		}
 		maxCost = 0 // asked and agreed: no cap while building
 	}
@@ -297,7 +298,13 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			if err := asker.Fatal(); err != nil {
 				return "an error that every call gets"
 			}
-			return overLimit(asker, maxCost, opt.MaxCalls)
+			switch { // the build of changed functions counts too
+			case maxCost > 0 && changeCost+asker.Cost() >= maxCost:
+				return fmt.Sprintf("--max-cost $%.2f", maxCost)
+			case opt.MaxCalls > 0 && changeCalls+asker.Calls() >= opt.MaxCalls:
+				return fmt.Sprintf("--max-calls %d", opt.MaxCalls)
+			}
+			return ""
 		}}
 	b.Build(fns)
 	if err := asker.Fatal(); err != nil {
@@ -322,20 +329,24 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		if pb, err := store.Read(objs, parent); err == nil {
 			build.Parent = parent
 			parentModels = pb.Meta.Wrote()
+			// not covered: in a file this build did not read, or a function --fn did not name
+			covered := func(file, name string) bool {
+				return seen[file] && (len(opt.Fns) == 0 || slices.Contains(opt.Fns, name))
+			}
 			for _, d := range pb.Funcs {
 				earlier[d.File+"\x00"+d.Fn] = d
-				if !seen[d.File] {
+				if !covered(d.File, d.Fn) {
 					kept = true
 					build.Funcs = append(build.Funcs, d)
 				}
 			}
 			for _, e := range pb.Meta.Functions {
-				if !seen[e.File] {
+				if !covered(e.File, e.Name) {
 					build.Meta.Functions = append(build.Meta.Functions, e)
 				}
 			}
 			for _, e := range pb.Meta.Skipped {
-				if !seen[e.File] {
+				if !covered(e.File, e.Name) && e.Name != "(whole file)" || !seen[e.File] {
 					build.Meta.Skipped = append(build.Meta.Skipped, e)
 				}
 			}
@@ -349,7 +360,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			} else {
 				build.Meta.Paths = nil // one of them covered everything
 			}
-			logf("on the earlier tree %s: keeping %d functions of other files", parent[:12], len(build.Funcs))
+			logf("on the earlier tree %s: keeping %d functions of other files or not named by --fn", parent[:12], len(build.Funcs))
 		}
 	}
 	if fromTree != nil {
@@ -396,7 +407,8 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 				Blob: objs.Hash("blob", []byte(strings.Join(f.Lines, "\n")))},
 			Added: all, Deleted: []int{}, Hunks: []levels.Hunk{}, H2B: levels.IntMap{}, P2B: levels.IntMap{}, Aligned: []string{}})
 	}
-	build.Meta.Calls, build.Meta.Cached, build.Meta.Cost, build.Meta.CostUnknown = asker.Calls()+changeCalls, b.Cached, asker.Cost()+changeCost, asker.Unpriced()
+	build.Meta.Calls, build.Meta.Cached = asker.Calls()+changeCalls, b.Cached+changeCached
+	build.Meta.Cost, build.Meta.CostUnknown = asker.Cost()+changeCost, asker.Unpriced() || changeUnknown
 	if kept {
 		build.Meta.AddModels(parentModels)
 	}
@@ -409,7 +421,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		return nil, err
 	}
 	logf("built %d functions (%d left out, %d with a level copied from the one below): %d model calls, %d cached answers, %s; build %s",
-		built, len(build.Meta.Skipped), copied, build.Meta.Calls, b.Cached, build.Meta.Spent(), commit[:12])
+		built, len(build.Meta.Skipped), copied, build.Meta.Calls, build.Meta.Cached, build.Meta.Spent(), commit[:12])
 	return build, nil
 }
 
@@ -523,12 +535,20 @@ func (w lineWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// closestHead is the built head whose code shares the most lines with the function now (nil when none shares one).
+// closestHead is the built head whose code shares the most lines with the function now, when they share most of
+// their lines: at least half of each one's lines, not counting blank lines or lines of brackets only (nil when none).
 func closestHead(hs []builtHead, f *baseline.Fn) *builtHead {
-	now := map[string]int{}
-	for _, l := range f.Lines[max(f.S-1, 0):min(f.E, len(f.Lines))] {
-		now[l]++
+	count := func(code []string) (map[string]int, int) {
+		m, n := map[string]int{}, 0
+		for _, l := range code {
+			if t := strings.TrimSpace(l); strings.Trim(t, "{}()[];,") != "" {
+				m[t]++
+				n++
+			}
+		}
+		return m, n
 	}
+	now, nNow := count(f.Lines[max(f.S-1, 0):min(f.E, len(f.Lines))])
 	var best *builtHead
 	bestN := 0
 	for i := range hs {
@@ -536,14 +556,12 @@ func closestHead(hs []builtHead, f *baseline.Fn) *builtHead {
 		if h.E > len(h.Code) || h.S < 1 {
 			continue
 		}
-		left, n := maps.Clone(now), 0
-		for _, l := range h.Code[h.S-1 : h.E] {
-			if left[l] > 0 {
-				left[l]--
-				n++
-			}
+		code, nCode := count(h.Code[h.S-1 : h.E])
+		n := 0
+		for l, c := range code {
+			n += min(c, now[l])
 		}
-		if n > bestN {
+		if n > bestN && 2*n >= nNow && 2*n >= nCode {
 			best, bestN = &hs[i], n
 		}
 	}

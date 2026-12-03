@@ -40,6 +40,7 @@ type Options struct {
 	Fns       []string                // only these functions (names); empty: all
 	Only      map[string]bool         // only these functions, by "head path\x00name"; empty: all
 	HeadPrior map[string]*levels.Data // by "head path\x00name": an earlier head to freeze the head side on (a near PR head)
+	Scratch   bool                    // store no refs: no pair or PR ref, and no write-back to the base's tree
 	Fresh     bool                    // do not build on the earlier build of the pair
 	DryRun    bool                    // only list what would be built
 	Yes       bool                    // do not ask before spending over the limit
@@ -534,6 +535,10 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 		return nil, err
 	}
 	build.Commit = commit
+	if opt.Scratch {
+		opt.logf("built %d functions (%d left out): %d model calls, %d cached answers, %s", len(build.Funcs), len(build.Meta.Skipped), build.Meta.Calls, build.Meta.Cached, build.Meta.Spent())
+		return build, nil
+	}
 	if err := repo.SetRef(PairRef(base, head), commit); err != nil {
 		return nil, err
 	}
@@ -602,8 +607,9 @@ func upgradeTree(repo *gitx.Repo, objs *gitx.Objects, base, treeAt string, tree 
 	if err != nil {
 		return err
 	}
-	if err := repo.SetRef(TreeRef(base), commit); err != nil {
-		return err
+	// in one step, so a tree that another build moved meanwhile is left alone
+	if err := repo.SetRefFrom(TreeRef(base), commit, treeAt); err != nil {
+		return fmt.Errorf("it moved during the build")
 	}
 	logf("the tree of %s now has %d base sides built in full: %s", base[:12], len(up), commit[:12])
 	return nil

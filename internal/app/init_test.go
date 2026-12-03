@@ -3,10 +3,12 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"github.com/prehistoriq/strata/internal/baseline"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -368,13 +370,20 @@ func TestInitFromBuildsAChange(t *testing.T) {
 // A conflict fix: the merged code is the PR's head plus one more line. The merge builds it as a change and freezes the
 // head on the PR's head, so the lines the PR wrote keep their words.
 func TestInitFromNearPRHead(t *testing.T) {
+	// above: lines the merge adds above f (another PR on the same file), so the PR's head lines must move to match
+	for _, above := range []string{"", "const A = 1\nconst B = 2\n\n"} {
+		t.Run(fmt.Sprintf("%d lines above", strings.Count(above, "\n")), func(t *testing.T) { nearPRHead(t, above) })
+	}
+}
+
+func nearPRHead(t *testing.T, above string) {
 	r := treeRepo(t)
 	c0, _ := r.RevParse("HEAD")
 	if _, err := Init(r, c0, InitOptions{Asker: &both{}, Yes: true}); err != nil {
 		t.Fatal(err)
 	}
-	commit := func(extra, msg string) string {
-		x := "export function f(n) {\n  const a = n * 3\n  const b = a + 1\n  if (b > 3) {\n    return b\n  }\n" + extra + "  return a\n}\n"
+	commit := func(top, extra, msg string) string {
+		x := top + "export function f(n) {\n  const a = n * 3\n  const b = a + 1\n  if (b > 3) {\n    return b\n  }\n" + extra + "  return a\n}\n"
 		os.WriteFile(filepath.Join(r.Dir, "a/x.ts"), []byte(x), 0o644)
 		cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", msg)
 		cmd.Dir = r.Dir
@@ -384,14 +393,14 @@ func TestInitFromNearPRHead(t *testing.T) {
 		c, _ := r.RevParse("HEAD")
 		return c
 	}
-	head := commit("", "pr")
+	head := commit("", "", "pr")
 	f := &both{}
 	var log bytes.Buffer
 	pb, err := Build(r, c0, head, &store.PRRef{Host: "github.com", Owner: "o", Repo: "r", Number: 4}, Options{Asker: f, Log: &log, NoUpper: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
-	merged := commit("  audit(a)\n", "merge, with a conflict fix")
+	merged := commit(above, "  audit(a)\n", "merge, with a conflict fix")
 	var lines []string
 	t1, err := Init(r, merged, InitOptions{Asker: f, Yes: true, From: c0, Log: func(s string) { lines = append(lines, s) }})
 	if err != nil {
@@ -437,5 +446,90 @@ func TestInitFns(t *testing.T) {
 	}
 	if len(b.Funcs) != 1 || b.Funcs[0].Fn != "g" {
 		t.Fatalf("functions %d", len(b.Funcs))
+	}
+}
+
+// --fn on a commit that has a tree rebuilds the named functions and keeps the others; with --from (and so in sync) it
+// is refused, as the other functions would not be carried forward.
+func TestInitFnKeepsTheRest(t *testing.T) {
+	r := treeRepo(t)
+	if _, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"g"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, d := range b.Funcs {
+		names = append(names, d.Fn)
+	}
+	if slices.Sort(names); strings.Join(names, ",") != "f,g" {
+		t.Errorf("functions after init --fn g: %v", names)
+	}
+	if _, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"g"}, From: "HEAD"}); err == nil {
+		t.Error("--fn with --from was accepted")
+	}
+	if _, err := Sync(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"g"}}); err == nil {
+		t.Error("sync with --fn was accepted")
+	}
+}
+
+// The build of changed functions inside init --from shares one --max-calls with the batched build, and stores no
+// refs of its own: no pair build, and the earlier tree stays as it was.
+func TestInitFromOneBudgetNoRefs(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &both{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	tree0 := r.Ref(TreeRef(c0))
+	x := "export function f(n) {\n  const a = n * 3\n  const b = a + 1\n  if (b > 3) {\n    return b\n  }\n  return a\n}\n"
+	os.WriteFile(filepath.Join(r.Dir, "a/x.ts"), []byte(x), 0o644)
+	os.WriteFile(filepath.Join(r.Dir, "a/w.ts"), []byte("export function w(s) {\n  return s + 1\n}\n"), 0o644)
+	for _, a := range [][]string{{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "two"}} {
+		cmd := exec.Command("git", a...)
+		cmd.Dir = r.Dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", a, err, out)
+		}
+	}
+	m := &both{}
+	var lines []string
+	b, err := Init(r, "HEAD", InitOptions{Asker: m, Yes: true, From: c0, MaxCalls: 1, Log: func(s string) { lines = append(lines, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := strings.Join(lines, "\n")
+	if m.tree.calls != 0 {
+		t.Errorf("the batched build ran %d calls after the change build used up --max-calls 1:\n%s", m.tree.calls, log)
+	}
+	skipped := false
+	for _, e := range b.Meta.Skipped {
+		skipped = skipped || (e.Name == "w" && strings.Contains(e.Reason, "--max-calls"))
+	}
+	if !skipped {
+		t.Errorf("w was not left out at --max-calls: %+v\n%s", b.Meta.Skipped, log)
+	}
+	if out, _ := r.Run("for-each-ref", "refs/strata/pair/"); strings.TrimSpace(out) != "" {
+		t.Errorf("init --from left a pair build: %s", out)
+	}
+	if r.Ref(TreeRef(c0)) != tree0 {
+		t.Error("init --from rewrote the earlier tree")
+	}
+}
+
+// A PR head that shares only braces with the function is not close.
+func TestClosestHead(t *testing.T) {
+	side := func(code ...string) builtHead {
+		return builtHead{d: &levels.Data{Head: &levels.Side{S: 1, E: len(code), Code: code}}}
+	}
+	f := &baseline.Fn{S: 1, E: 4, Lines: []string{"function f() {", "  a()", "  b()", "}"}}
+	if h := closestHead([]builtHead{side("function g() {", "  x()", "  y()", "}")}, f); h != nil {
+		t.Error("a head sharing only a brace is close")
+	}
+	near := side("function f() {", "  a()", "  c()", "}")
+	if h := closestHead([]builtHead{side("function g() {", "  x()", "}"), near}, f); h == nil || h.d != near.d {
+		t.Error("the near head was not chosen")
 	}
 }

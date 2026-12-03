@@ -174,6 +174,15 @@ func (r *Repo) SetRef(ref, id string) error {
 	return err
 }
 
+// SetRefFrom points ref at id only if it still points at old ("": only if it does not exist), in one step.
+func (r *Repo) SetRefFrom(ref, id, old string) error {
+	if old == "" {
+		old = strings.Repeat("0", len(id))
+	}
+	_, err := r.Run("update-ref", ref, id, old)
+	return err
+}
+
 // Ref resolves a ref, or "" when it does not exist.
 func (r *Repo) Ref(ref string) string {
 	s, err := r.Run("rev-parse", "--verify", "--quiet", ref)

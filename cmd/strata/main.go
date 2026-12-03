@@ -66,7 +66,7 @@ build and pr options:
 
 init and sync options: --model, --jobs (chunks at once, default 4), --max-lines, --max-cost (default 5), --max-calls, --yes, --tests,
   --prompts and -q as above; --chunk-lines n (code lines per batched call, default 400); --path p (only files
-  under p; repeat for more); --fn name (only functions of that name; repeat for more); --from rev (init only; start from rev's tree: functions whose code is unchanged are kept, not
+  under p; repeat for more); --fn name (init only: rebuild only functions of that name and keep the rest of the tree; repeat for more; not with --from); --from rev (init only; start from rev's tree: functions whose code is unchanged are kept, not
   built, a function whose code is the head of a PR build takes that head, and other changed functions are built as changes from their earlier node). A PR build whose base commit has a tree reads its base sides from it, and writes them back upgraded
 `
 
@@ -254,7 +254,9 @@ func main() {
 			fs.StringVar(&o.From, "from", "", "")
 		}
 		fns := &multi{}
-		fs.Var(fns, "fn", "")
+		if cmd == "init" {
+			fs.Var(fns, "fn", "")
+		}
 		paths := &multi{}
 		fs.Var(paths, "path", "")
 		quiet := fs.Bool("q", false, "")
@@ -371,7 +373,9 @@ func main() {
 		}
 	case "parse":
 		fns := &multi{}
-		fs.Var(fns, "fn", "")
+		if cmd == "init" {
+			fs.Var(fns, "fn", "")
+		}
 		out := outputFlag(fs)
 		pos := parse(fs, args)
 		setOutput(*out)
@@ -407,7 +411,9 @@ func main() {
 		app.WriteParse(os.Stdout, p)
 	case "diff":
 		fns := &multi{}
-		fs.Var(fns, "fn", "")
+		if cmd == "init" {
+			fs.Var(fns, "fn", "")
+		}
 		out := outputFlag(fs)
 		pos := parse(fs, args)
 		setOutput(*out)

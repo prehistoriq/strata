@@ -469,6 +469,7 @@ for a first picture of a whole codebase; use `pr` or `build` for a change.
    Read it with `git strata show tree:<rev>`: `<rev>` is resolved to a commit when you read, so after a branch
    moves, name the commit that was built. The tree has levels 1 to 3 only. A second `init` of the same commit with
    other `--path` folders adds to the tree: the earlier build is its parent, and its functions in other files stay.
+   `--fn <name>` rebuilds only the functions of that name in the same way; the other functions stay.
 
 The build stops starting new chunks when the cost reaches `--max-cost`, or when it has sent
 `--max-calls` prompts to the model. `--max-cost` does not stop it if you answered yes to the question about the cost.
@@ -489,7 +490,7 @@ unless `--yes` is given.
 Run `git strata sync` after each merge to the main branch, by hand or in CI. It finds the newest ancestor of
 `HEAD` (or of `sync <rev>`) that has a tree, and runs `init --from` that commit (step 1). When the commit has a
 tree, it does nothing. When no ancestor has a tree, it builds a full tree, as `init` does. It takes the options of
-`init`, except `--from`.
+`init`, except `--from` and `--fn`.
 
 1. Run `git strata init <commit> --from <earlier commit>` to make the tree of a new commit from the tree of an
    earlier commit. A function whose code did not change keeps its lines, moved to its new line numbers. A function
@@ -508,6 +509,9 @@ tree, it does nothing. When no ancestor has a tree, it builds a full tree, as `i
    the notes (`# …`) that belong to the PR's diff. The next PR on the same base reads the base in the same words,
    also on a computer with an empty cache.
 4. If the tree moved during the build, the command does not write back. `--fresh` does not read the tree.
+5. Because PR builds write to `refs/strata/tree/<base>`, two computers that build PRs on the same base make two
+   different trees, and a push of the second one is refused (not a fast-forward). Let one computer own the trees
+   (for example, CI that runs `sync` and builds the PRs), or push with `+refs/strata/tree/*` to keep the last one.
 
 ### 8.6 Use the JSON output in a tool
 
