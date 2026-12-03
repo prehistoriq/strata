@@ -199,3 +199,26 @@ func TestPushReportsWhatGitRefused(t *testing.T) {
 		t.Fatal("the refused ref is on the remote")
 	}
 }
+
+// With no tree on the remote, fetch still lists the PR builds in order.
+func TestFetchSortsThePRBuildsWithNoTree(t *testing.T) {
+	_, a, b, c := shareSetup(t)
+	for _, n := range []string{"3", "1", "2", "5", "4"} {
+		build(t, a, prNS+"github/o/r/"+n, "", "pr "+n)
+	}
+	if _, err := Push(a, "origin"); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := Fetch(b, "origin", c[2], quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < len(ms); i++ {
+		if ms[i-1].Ref > ms[i].Ref {
+			t.Fatalf("not in order: %v", ms)
+		}
+	}
+	if len(ms) != 5 {
+		t.Fatalf("want 5 PR builds, got %v", ms)
+	}
+}

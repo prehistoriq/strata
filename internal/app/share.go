@@ -87,12 +87,13 @@ func Fetch(repo *gitx.Repo, remote, rev string, logf func(string, ...any)) ([]Mo
 	if len(want) == 0 {
 		logf("%s has no tree of %s or of its ancestors", remote, head[:12])
 	}
+	trees := len(want)
 	for ref := range refs {
 		if strings.HasPrefix(ref, prNS) {
 			want = append(want, ref)
 		}
 	}
-	sort.Strings(want[min(1, len(want)):]) // the tree first, then the PR builds in order
+	sort.Strings(want[trees:]) // the tree first, then the PR builds in order
 	if len(want) == 0 {
 		return []Moved{}, nil
 	}
