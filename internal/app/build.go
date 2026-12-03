@@ -325,6 +325,32 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 			}
 		}
 	}
+	// the tree of the base commit (init): its functions are the earlier lines of the base sides, so every PR on this
+	// base reads the base in the same words; the build writes the base sides it upgraded back into the tree
+	treeAt, treeFn := "", map[string]*levels.Data{}
+	var tree *store.Build
+	if !opt.Fresh {
+		if treeAt = repo.Ref(TreeRef(base)); treeAt != "" {
+			if tb, err := store.Read(objs, treeAt); err == nil {
+				tree = tb
+				for _, d := range tb.Funcs {
+					if d.Head != nil && len(d.Head.Levels[3]) > 0 {
+						treeFn[d.File+"\x00"+d.Fn] = d
+					}
+				}
+				n := 0
+				for _, t := range targets {
+					if t.File.Base != nil && treeFn[baseKey(t)] != nil {
+						n++
+					}
+				}
+				opt.logf("base from the tree %s: %d of %d functions", treeAt[:12], n, len(targets))
+			} else {
+				opt.logf("the tree %s can not be read (%v); building the base sides fresh", treeAt[:12], err)
+				treeAt = ""
+			}
+		}
+	}
 	cache, err := model.OpenCache(CachePath())
 	if err != nil {
 		return nil, err
@@ -337,11 +363,6 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 		defer logMu.Unlock()
 		opt.logf("  %s", s)
 	}}
-	type result struct {
-		t   *discover.Target
-		d   *levels.Data
-		err error
-	}
 	results := make([]result, len(targets))
 	var mu sync.Mutex
 	next := 0
@@ -377,6 +398,17 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 					in.PR = fmt.Sprint(prRef.Number)
 				}
 				in.Prior = prior[in.File+"\x00"+t.Name]
+				fromTree := false
+				if tn := treeFn[baseKey(t)]; tn != nil && f.Base != nil {
+					// the tree's lines are the base side's earlier lines; the head keeps the PR's earlier build
+					p := &levels.Data{}
+					if in.Prior != nil {
+						c := *in.Prior
+						p = &c
+					}
+					p.Base, fromTree = tn.Head, true
+					in.Prior = p
+				}
 				opt.logf("%s %s (%s, %d lines changed)", f.Path, t.Name, t.Status, t.Changed)
 				d, err := b.Build(in)
 				if err == nil {
@@ -387,7 +419,7 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 						d.Head.Blob = objs.Hash("blob", []byte(f.HeadSrc))
 					}
 				}
-				results[k] = result{t: t, d: d, err: err}
+				results[k] = result{t: t, d: d, err: err, fromTree: fromTree}
 			}
 		}()
 	}
@@ -414,6 +446,10 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 		build.Funcs = append(build.Funcs, r.d)
 		build.Meta.Functions = append(build.Meta.Functions, entry(r.t, ""))
 		reused = reused || prior[r.d.File+"\x00"+r.t.Name] != nil
+		if r.fromTree {
+			priorModels = append(priorModels, tree.Meta.Wrote()...)
+			reused = true
+		}
 		build.Meta.Cached += r.d.Stats.Cached
 		build.Meta.Frozen += r.d.Stats.Frozen
 	}
@@ -487,7 +523,101 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 		}
 	}
 	opt.logf("built %d functions (%d left out): %d model calls, %d cached answers, %s; build %s", len(build.Funcs), len(build.Meta.Skipped), build.Meta.Calls, build.Meta.Cached, build.Meta.Spent(), commit[:12])
+	if tree != nil {
+		if err := upgradeTree(repo, objs, base, treeAt, tree, results, build.Meta.Wrote(), opt.logf); err != nil {
+			opt.logf("the tree was not updated: %v", err)
+		}
+	}
 	return build, nil
+}
+
+// result is one function of a build: its levels, or why it was not built.
+type result struct {
+	t        *discover.Target
+	d        *levels.Data
+	err      error
+	fromTree bool // the base side's earlier lines came from the tree of the base commit
+}
+
+// baseKey is the key of a target's base side in a tree: the base path and the name.
+func baseKey(t *discover.Target) string {
+	path := t.File.OldPath
+	if path == "" {
+		path = t.File.Path
+	}
+	return path + "\x00" + t.Name
+}
+
+// upgradeTree writes the base sides a build made from the tree back into it, as a new commit on the tree: the next
+// PR on this base finds them built by the full algorithm. A tree that moved meanwhile is left alone.
+func upgradeTree(repo *gitx.Repo, objs *gitx.Objects, base, treeAt string, tree *store.Build, results []result, models []string, logf func(string, ...any)) error {
+	up := map[string]*levels.Data{}
+	for _, r := range results {
+		if !r.fromTree || r.err != nil || r.d == nil || r.d.Base == nil || len(r.d.Base.Levels[3]) == 0 {
+			continue
+		}
+		var all []int
+		for n := r.d.Base.S; n <= r.d.Base.E; n++ {
+			all = append(all, n)
+		}
+		file := r.t.File.OldPath
+		if file == "" {
+			file = r.t.File.Path
+		}
+		up[baseKey(r.t)] = &levels.Data{File: file, Fn: r.t.Name, Rule3: r.d.Rule3, Status: "new",
+			Fallbacks: sideNotes(r.d.Fallbacks, "base"), RuleMisses: sideNotes(r.d.RuleMisses, "base"), Base: levels.Empty(),
+			Head: untagged(r.d.Base), Added: all, Deleted: []int{}, Hunks: []levels.Hunk{}, H2B: levels.IntMap{}, P2B: levels.IntMap{}, Aligned: []string{}}
+	}
+	if len(up) == 0 {
+		return nil
+	}
+	if now := repo.Ref(TreeRef(base)); now != treeAt {
+		return fmt.Errorf("it moved to %s during the build", now[:min(12, len(now))])
+	}
+	next := *tree
+	next.Parent, next.Commit = treeAt, ""
+	next.Funcs = make([]*levels.Data, len(tree.Funcs))
+	for i, d := range tree.Funcs {
+		if u := up[d.File+"\x00"+d.Fn]; u != nil {
+			d = u
+		}
+		next.Funcs[i] = d
+	}
+	next.Meta.AddModels(append(tree.Meta.Wrote(), models...))
+	commit, err := store.Write(objs, &next)
+	if err != nil {
+		return err
+	}
+	if err := repo.SetRef(TreeRef(base), commit); err != nil {
+		return err
+	}
+	logf("the tree of %s now has %d base sides built in full: %s", base[:12], len(up), commit[:12])
+	return nil
+}
+
+// untagged is a copy of a side without the "  # …" notes a PR's diff added to its lines: the tree serves every PR.
+func untagged(s *levels.Side) *levels.Side {
+	c := *s
+	c.Levels = map[int][]*levels.Line{}
+	for k, ls := range s.Levels {
+		for _, l := range ls {
+			x := *l
+			x.Text = engine.Untag(l.Text)
+			c.Levels[k] = append(c.Levels[k], &x)
+		}
+	}
+	return &c
+}
+
+// sideNotes are a function's notes about one side ("base P3: …").
+func sideNotes(notes []string, tag string) []string {
+	out := []string{}
+	for _, n := range notes {
+		if strings.HasPrefix(n, tag+" ") {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // Patch is the change's unified diff (two lines of context) for the summary, without lock files.
