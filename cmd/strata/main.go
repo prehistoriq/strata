@@ -32,6 +32,8 @@ commands:
   pr <number|url>         build a pull request (GitHub, through gh)
   init [rev]              a rough tree of every function at a revision (default HEAD), in a few batched calls;
                           read it with: show tree:<rev>
+  sync [rev]              bring the tree up to a revision (default HEAD): init --from the newest ancestor with
+                          a tree; nothing when rev has one; a full init when no ancestor has one
   show <range|pr>         show a build: --level summary|1|2|3|code, --fn name; tree:<rev> for init's
   ls                      list the builds in this repository
   log <range|pr>          list the builds of one pair (a rebuild is a new commit on the old one); also tree:<rev>
@@ -62,9 +64,9 @@ build and pr options:
   --tests          also build test functions (left out by default, and listed)
   -q               quiet
 
-init options: --model, --jobs (chunks at once, default 4), --max-lines, --max-cost (default 5), --max-calls, --yes, --tests,
+init and sync options: --model, --jobs (chunks at once, default 4), --max-lines, --max-cost (default 5), --max-calls, --yes, --tests,
   --prompts and -q as above; --chunk-lines n (code lines per batched call, default 400); --path p (only files
-  under p; repeat for more); --fn name (only functions of that name; repeat for more); --from rev (start from rev's tree: functions whose code is unchanged are kept, not
+  under p; repeat for more); --fn name (only functions of that name; repeat for more); --from rev (init only; start from rev's tree: functions whose code is unchanged are kept, not
   built, a function whose code is the head of a PR build takes that head, and other changed functions are built as changes from their earlier node). A PR build whose base commit has a tree reads its base sides from it, and writes them back upgraded
 `
 
@@ -237,7 +239,7 @@ func main() {
 		case b != nil:
 			fmt.Println(b.Commit)
 		}
-	case "init":
+	case "init", "sync":
 		o := app.InitOptions{}
 		fs.StringVar(&o.Model, "model", model.DefaultModel, "")
 		fs.IntVar(&o.Jobs, "jobs", 4, "")
@@ -248,7 +250,9 @@ func main() {
 		fs.BoolVar(&o.Yes, "yes", false, "")
 		fs.BoolVar(&o.Tests, "tests", false, "")
 		fs.StringVar(&o.Prompts, "prompts", "", "")
-		fs.StringVar(&o.From, "from", "", "")
+		if cmd == "init" {
+			fs.StringVar(&o.From, "from", "", "")
+		}
 		fns := &multi{}
 		fs.Var(fns, "fn", "")
 		paths := &multi{}
@@ -259,7 +263,7 @@ func main() {
 		setOutput(*out)
 		o.Paths, o.Fns = *paths, *fns
 		if len(pos) > 1 {
-			die("init takes at most one revision (see git strata help)")
+			die("%s takes at most one revision (see git strata help)", cmd)
 		}
 		rev := "HEAD"
 		if len(pos) == 1 {
@@ -272,7 +276,16 @@ func main() {
 		if !*quiet {
 			o.Log = func(s string) { fmt.Fprintln(os.Stderr, s) }
 		}
-		b, err := app.Init(dir, rev, o)
+		var b *store.Build
+		var err error
+		if cmd == "sync" {
+			b, err = app.Sync(dir, rev, o)
+			if err == nil && b == nil { // already up to date: the tree that is there
+				_, b, err = app.Load(dir, "tree:"+rev)
+			}
+		} else {
+			b, err = app.Init(dir, rev, o)
+		}
 		if err != nil {
 			die("%v", err)
 		}

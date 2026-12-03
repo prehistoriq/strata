@@ -475,13 +475,21 @@ The build stops starting new chunks when the cost reaches `--max-cost`, or when 
 The command stores the tree without the functions that it did not build, and lists them.
 
 A tree costs less than building the same functions one by one. A build of a change retries a line up to
-five times and then repairs it (section 4.6); a tree retries once and does not repair. Thus a tree has more problems
-than a build of the same functions. Most of these problems are steps that the tree leaves out.
+five times and then repairs it (section 4.6); a tree retries once and does not repair. Thus a tree leaves out a
+few more steps, and a few of its levels repeat the level below. Its lines are accurate enough to be the base of a
+change: a PR build that reads its base from a tree keeps each line that passes the rules and writes the others
+with the full method (below). In a blind check of changed functions in TypeScript, Go and Python, such builds had
+no more misleading lines than builds that did not use a tree.
 
 `init` has no `--dry-run`. When the estimate is over `--max-cost`, it asks; with no terminal to ask in, it stops,
 unless `--yes` is given.
 
 #### Keep a tree current, and use it as the base of PRs
+
+Run `git strata sync` after each merge to the main branch, by hand or in CI. It finds the newest ancestor of
+`HEAD` (or of `sync <rev>`) that has a tree, and runs `init --from` that commit (step 1). When the commit has a
+tree, it does nothing. When no ancestor has a tree, it builds a full tree, as `init` does. It takes the options of
+`init`, except `--from`.
 
 1. Run `git strata init <commit> --from <earlier commit>` to make the tree of a new commit from the tree of an
    earlier commit. A function whose code did not change keeps its lines, moved to its new line numbers. A function

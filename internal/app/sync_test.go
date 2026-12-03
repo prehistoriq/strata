@@ -1,0 +1,55 @@
+package app
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// sync finds the newest ancestor with a tree and starts from it; a commit that already has a tree is left alone; with
+// no tree anywhere it builds one in full.
+func TestSync(t *testing.T) {
+	r := treeRepo(t)
+	commit := func(msg string) string {
+		cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", msg)
+		cmd.Dir = r.Dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git commit: %v %s", err, out)
+		}
+		c, _ := r.RevParse("HEAD")
+		return c
+	}
+	sync := func() (string, *treeModel) {
+		m := &treeModel{}
+		var lines []string
+		if _, err := Sync(r, "HEAD", InitOptions{Asker: m, Yes: true, Log: func(s string) { lines = append(lines, s) }}); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(lines, "\n"), m
+	}
+	c0, _ := r.RevParse("HEAD")
+
+	// no tree anywhere: a full init
+	log, m := sync()
+	if !strings.Contains(log, "no earlier tree") || m.calls == 0 || r.Ref(TreeRef(c0)) == "" {
+		t.Fatalf("no full init (%d calls):\n%s", m.calls, log)
+	}
+	// up to date: nothing to do
+	if log, m = sync(); !strings.Contains(log, "already has a tree") || m.calls != 0 {
+		t.Fatalf("a second sync did work (%d calls):\n%s", m.calls, log)
+	}
+	// two commits later (the middle one with no tree): from c0's tree, only g is built
+	os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte("a {}\n"), 0o644)
+	commit("css")
+	os.WriteFile(filepath.Join(r.Dir, "b/y.ts"), []byte("export function g(s) {\n  const t = s.trim()\n  return t.length + 1\n}\n"), 0o644)
+	c2 := commit("g")
+	log, _ = sync()
+	if !strings.Contains(log, "from the tree of "+c0[:12]) || !strings.Contains(log, "1 functions kept") {
+		t.Fatalf("not from c0's tree:\n%s", log)
+	}
+	if r.Ref(TreeRef(c2)) == "" {
+		t.Fatal("no tree at HEAD")
+	}
+}
