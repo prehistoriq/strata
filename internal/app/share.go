@@ -101,16 +101,16 @@ func Fetch(repo *gitx.Repo, remote, rev string, logf func(string, ...any)) ([]Mo
 	if len(want) == 0 {
 		return []Moved{}, nil
 	}
-	specs := make([]string, len(want))
-	for i, ref := range want {
-		specs[i] = "+" + ref + ":" + stageNS + strings.TrimPrefix(ref, "refs/")
+	// the refspecs go on stdin, and the staged refs go in one update-ref: a remote's PR builds only grow in number,
+	// and one argument per ref would outgrow the command line
+	var specs, drop strings.Builder
+	for _, ref := range want {
+		stage := stageNS + strings.TrimPrefix(ref, "refs/")
+		specs.WriteString("+" + ref + ":" + stage + "\n")
+		drop.WriteString("delete " + stage + "\n")
 	}
-	defer func() {
-		for _, ref := range want {
-			repo.Run("update-ref", "-d", stageNS+strings.TrimPrefix(ref, "refs/"))
-		}
-	}()
-	if _, err := repo.Run(append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", remote}, specs...)...); err != nil {
+	defer repo.RunIn(drop.String(), "update-ref", "--stdin")
+	if _, err := repo.RunIn(specs.String(), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--stdin", remote); err != nil {
 		return nil, err
 	}
 	moved := []Moved{}
