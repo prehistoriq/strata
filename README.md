@@ -129,8 +129,10 @@ way, so lines over code the push did not touch keep their words. `--fresh` start
 `init` builds levels 3, 2 and 1 of every function at one revision, as if each were new: a rough picture of the
 whole code, in batched calls, for less than building the functions one by one. `--path` limits it to some
 folders. `show tree:<rev>` resolves `<rev>` to a commit and shows that commit's tree, so after `HEAD` moves, name
-the commit you built. `init <rev> --from <earlier rev>` carries an earlier tree forward and builds only the functions
-whose code changed. A PR whose base commit has a tree reads its base from the tree and writes the base back,
+the commit you built. `init <rev> --from <earlier rev>` carries an earlier tree forward: unchanged functions keep their
+lines, a function merged from a PR takes the PR build's head, a function changed in another way is built as a change
+from its earlier node (only the lines above the changed code are written again), and only new functions are built
+whole. A PR whose base commit has a tree reads its base from the tree and writes the base back,
 upgraded to the full method, so every PR on that base reads the base in the same words. Details:
 `docs/HOW-IT-WORKS.md` section 8.5.
 

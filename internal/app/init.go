@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +38,7 @@ type InitOptions struct {
 	Prompts    string
 	Paths      []string    // only files under these paths (prefixes); all when empty
 	From       string      // an earlier commit with a tree: its functions whose code is unchanged are kept, not built
+	Fns        []string    // only functions with these names; all when empty
 	Asker      model.Asker // for tests; nil opens Model
 	Log        func(string)
 }
@@ -148,6 +151,9 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			continue
 		}
 		for _, f := range p.Functions {
+			if len(opt.Fns) > 0 && !slices.Contains(opt.Fns, f.Fn.Name) {
+				continue
+			}
 			n := f.Fn.E - f.Fn.S + 1
 			e := store.FnEntry{Name: f.Fn.Name, File: path, Status: "new", Changed: n}
 			switch {
@@ -173,6 +179,8 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	// --from: carry the earlier commit's tree forward; only functions whose code changed go to the model
 	var carried []*levels.Data
 	var carriedSrc []string // each carried function's file, for its blob
+	var headModels []string // the models of the builds whose heads were taken
+	changeCalls, changeCost := 0, 0.0
 	var fromTree *store.Build
 	if opt.From != "" {
 		if fromTree, err = readTree(repo, opt.From); err != nil {
@@ -182,9 +190,27 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		for _, d := range fromTree.Funcs {
 			earlier[d.File+"\x00"+d.Fn] = d
 		}
+		// a merge: a changed function is the head of the build of the change (a PR or a pair) with the same code
+		heads, err := buildHeads(repo)
+		if err != nil {
+			return nil, err
+		}
 		var rest []*baseline.Fn
+		fromBuilds := 0
 		for _, f := range fns {
-			if d := earlier[f.File+"\x00"+f.Name]; d != nil && sameCode(d.Head, f.Lines, f.S, f.E) {
+			d := earlier[f.File+"\x00"+f.Name]
+			if d == nil || !sameCode(d.Head, f.Lines, f.S, f.E) {
+				d = nil
+				for _, h := range heads[f.File+"\x00"+f.Name] {
+					if sameCode(h.d.Head, f.Lines, f.S, f.E) {
+						d = treeNode(f.File, f.Name, h.d, "head")
+						headModels = append(headModels, h.models...)
+						fromBuilds++
+						break
+					}
+				}
+			}
+			if d != nil {
 				carried = append(carried, moved(d, f.S-d.Head.S, f.Lines))
 				carriedSrc = append(carriedSrc, strings.Join(f.Lines, "\n"))
 				size -= float64(f.E - f.S + 1)
@@ -192,8 +218,59 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			}
 			rest = append(rest, f)
 		}
-		logf("from the tree of %s: %d functions kept, %d to build", fromTree.Meta.Head[:12], len(carried), len(rest))
-		fns = rest
+		// the rest that had a node (code changed with no build that matches: a direct push, a conflict fix, a later
+		// commit) are built as a change from the earlier tree: its lines stay where the code did not change
+		var asChange, fresh []*baseline.Fn
+		for _, f := range rest {
+			k := f.File + "\x00" + f.Name
+			if earlier[k] != nil || len(heads[k]) > 0 {
+				asChange = append(asChange, f)
+			} else {
+				fresh = append(fresh, f)
+			}
+		}
+		asChanges := 0
+		if len(asChange) > 0 {
+			only, hp := map[string]bool{}, map[string]*levels.Data{}
+			for _, f := range asChange {
+				k := f.File + "\x00" + f.Name
+				only[k] = true
+				if h := closestHead(heads[k], f); h != nil {
+					hp[k] = h.d
+					headModels = append(headModels, h.models...)
+				}
+			}
+			cb, err := Build(repo, fromTree.Meta.Head, head, nil, Options{Model: opt.Model, Asker: opt.Asker, Jobs: opt.Jobs, MaxFns: len(asChange),
+				MaxLines: opt.MaxLines, MaxCost: opt.MaxCost, MaxCalls: opt.MaxCalls, Yes: true, Prompts: opt.Prompts, NoUpper: true,
+				Tests: true, Only: only, HeadPrior: hp, Log: lineWriter(logf)})
+			if err != nil {
+				logf("building the changed functions as changes failed (%v); building them whole", err)
+				fresh = rest
+			} else {
+				changeCalls, changeCost = cb.Meta.Calls, cb.Meta.Cost
+				headModels = append(headModels, cb.Meta.Wrote()...)
+				got := map[string]*levels.Data{}
+				for _, d := range cb.Funcs {
+					if d.Head != nil && d.Status != "deleted" && len(d.Head.Levels[3]) > 0 {
+						got[d.File+"\x00"+d.Fn] = d
+					}
+				}
+				for _, f := range asChange {
+					d := got[f.File+"\x00"+f.Name]
+					if d == nil {
+						fresh = append(fresh, f)
+						continue
+					}
+					n := treeNode(f.File, f.Name, d, "head")
+					carried = append(carried, moved(n, f.S-n.Head.S, f.Lines))
+					carriedSrc = append(carriedSrc, strings.Join(f.Lines, "\n"))
+					size -= float64(f.E - f.S + 1)
+					asChanges++
+				}
+			}
+		}
+		logf("from the tree of %s: %d functions kept, %d from builds of changes, %d built as changes, %d to build", fromTree.Meta.Head[:12], len(carried)-fromBuilds-asChanges, fromBuilds, asChanges, len(fresh))
+		fns = fresh
 	}
 	est := size * CostPerLine
 	logf("%d functions (%d left out); estimated cost $%.2f", len(fns), len(meta.Skipped), est)
@@ -281,7 +358,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		}
 		if len(carried) > 0 {
 			kept = true
-			parentModels = append(parentModels, fromTree.Meta.Wrote()...)
+			parentModels = append(append(parentModels, fromTree.Meta.Wrote()...), headModels...)
 		}
 		for i, d := range carried {
 			d.Head.Blob = objs.Hash("blob", []byte(carriedSrc[i]))
@@ -319,7 +396,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 				Blob: objs.Hash("blob", []byte(strings.Join(f.Lines, "\n")))},
 			Added: all, Deleted: []int{}, Hunks: []levels.Hunk{}, H2B: levels.IntMap{}, P2B: levels.IntMap{}, Aligned: []string{}})
 	}
-	build.Meta.Calls, build.Meta.Cached, build.Meta.Cost, build.Meta.CostUnknown = asker.Calls(), b.Cached, asker.Cost(), asker.Unpriced()
+	build.Meta.Calls, build.Meta.Cached, build.Meta.Cost, build.Meta.CostUnknown = asker.Calls()+changeCalls, b.Cached, asker.Cost()+changeCost, asker.Unpriced()
 	if kept {
 		build.Meta.AddModels(parentModels)
 	}
@@ -434,6 +511,81 @@ func readTree(repo *gitx.Repo, rev string) (*store.Build, error) {
 	}
 	b.Commit = ref
 	return b, nil
+}
+
+// lineWriter is an io.Writer that logs each line.
+type lineWriter func(string, ...any)
+
+func (w lineWriter) Write(p []byte) (int, error) {
+	for _, l := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
+		w("%s", l)
+	}
+	return len(p), nil
+}
+
+// closestHead is the built head whose code shares the most lines with the function now (nil when none shares one).
+func closestHead(hs []builtHead, f *baseline.Fn) *builtHead {
+	now := map[string]int{}
+	for _, l := range f.Lines[max(f.S-1, 0):min(f.E, len(f.Lines))] {
+		now[l]++
+	}
+	var best *builtHead
+	bestN := 0
+	for i := range hs {
+		h := hs[i].d.Head
+		if h.E > len(h.Code) || h.S < 1 {
+			continue
+		}
+		left, n := maps.Clone(now), 0
+		for _, l := range h.Code[h.S-1 : h.E] {
+			if left[l] > 0 {
+				left[l]--
+				n++
+			}
+		}
+		if n > bestN {
+			best, bestN = &hs[i], n
+		}
+	}
+	return best
+}
+
+// builtHead is a function's head side in a build of a change, and the models that wrote it.
+type builtHead struct {
+	d      *levels.Data
+	models []string
+}
+
+// buildHeads is the head sides of the newest builds of every PR and pair, by file and function: a merged commit's
+// changed functions are among them.
+func buildHeads(repo *gitx.Repo) (map[string][]builtHead, error) {
+	out, err := repo.Run("for-each-ref", "--format=%(objectname)", "refs/strata/pr/", "refs/strata/pair/")
+	if err != nil {
+		return nil, err
+	}
+	objs, err := repo.OpenObjects()
+	if err != nil {
+		return nil, err
+	}
+	defer objs.Close()
+	heads := map[string][]builtHead{}
+	seen := map[string]bool{}
+	for _, c := range strings.Fields(out) {
+		if seen[c] {
+			continue
+		}
+		seen[c] = true
+		b, err := store.Read(objs, c)
+		if err != nil {
+			continue
+		}
+		for _, d := range b.Funcs {
+			if d.Head != nil && d.Status != "deleted" && len(d.Head.Levels[3]) > 0 {
+				heads[d.File+"\x00"+d.Fn] = append(heads[d.File+"\x00"+d.Fn], builtHead{d, b.Meta.Wrote()})
+			}
+		}
+	}
+	return heads, nil
 }
 
 // sameCode reports whether a side's function code is the lines s..e of a file.

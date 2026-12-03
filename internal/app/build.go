@@ -31,23 +31,25 @@ import (
 
 // Options of a build.
 type Options struct {
-	Model    string
-	Jobs     int
-	MaxFns   int
-	MaxLines int // functions longer than this are left out (three levels do not fold them well yet)
-	MaxCost  float64
-	MaxCalls int      // no function starts once this many prompts were sent (0: no limit)
-	Fns      []string // only these functions (names); empty: all
-	Fresh    bool     // do not build on the earlier build of the pair
-	DryRun   bool     // only list what would be built
-	Yes      bool     // do not ask before spending over the limit
-	Prompts  string   // a folder of prompts that replace the built-in ones
-	NoUpper  bool     // do not build the summary above level 1
-	Tests    bool     // also build test functions (left out by default, and listed)
-	Rule3    string
-	Log      io.Writer
-	Asker    model.Asker // for tests; nil opens Model
-	Planned  func(*Plan) // with DryRun: receives what would be built
+	Model     string
+	Jobs      int
+	MaxFns    int
+	MaxLines  int // functions longer than this are left out (three levels do not fold them well yet)
+	MaxCost   float64
+	MaxCalls  int                     // no function starts once this many prompts were sent (0: no limit)
+	Fns       []string                // only these functions (names); empty: all
+	Only      map[string]bool         // only these functions, by "head path\x00name"; empty: all
+	HeadPrior map[string]*levels.Data // by "head path\x00name": an earlier head to freeze the head side on (a near PR head)
+	Fresh     bool                    // do not build on the earlier build of the pair
+	DryRun    bool                    // only list what would be built
+	Yes       bool                    // do not ask before spending over the limit
+	Prompts   string                  // a folder of prompts that replace the built-in ones
+	NoUpper   bool                    // do not build the summary above level 1
+	Tests     bool                    // also build test functions (left out by default, and listed)
+	Rule3     string
+	Log       io.Writer
+	Asker     model.Asker // for tests; nil opens Model
+	Planned   func(*Plan) // with DryRun: receives what would be built
 }
 
 // Plan is what a build would do: the functions it would build and what it leaves out. A dry run returns it.
@@ -192,6 +194,15 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 	meta := store.Meta{Engine: engine.Version, Binary: binaryID(), Model: opt.Model, Prompts: P.Hash, Rule3: opt.Rule3, Base: base, Head: head, PR: prRef,
 		Outside: plan.Outside, Unsupported: plan.Unsupported, Created: time.Now().UTC().Format(time.RFC3339)}
 	targets := plan.Targets
+	if len(opt.Only) > 0 {
+		var keep []*discover.Target
+		for _, t := range targets {
+			if opt.Only[t.File.Path+"\x00"+t.Name] {
+				keep = append(keep, t)
+			}
+		}
+		targets = keep
+	}
 	if len(opt.Fns) > 0 {
 		var keep []*discover.Target
 		for _, t := range targets {
@@ -398,6 +409,15 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 					in.PR = fmt.Sprint(prRef.Number)
 				}
 				in.Prior = prior[in.File+"\x00"+t.Name]
+				if hp := opt.HeadPrior[in.File+"\x00"+t.Name]; hp != nil && hp.Head != nil && (in.Prior == nil || in.Prior.Head == nil) {
+					p := &levels.Data{}
+					if in.Prior != nil {
+						c := *in.Prior
+						p = &c
+					}
+					p.Head = hp.Head
+					in.Prior = p
+				}
 				fromTree := false
 				if tn := treeFn[baseKey(t)]; tn != nil && f.Base != nil {
 					// the tree's lines are the base side's earlier lines; the head keeps the PR's earlier build
@@ -556,17 +576,11 @@ func upgradeTree(repo *gitx.Repo, objs *gitx.Objects, base, treeAt string, tree 
 		if !r.fromTree || r.err != nil || r.d == nil || r.d.Base == nil || len(r.d.Base.Levels[3]) == 0 {
 			continue
 		}
-		var all []int
-		for n := r.d.Base.S; n <= r.d.Base.E; n++ {
-			all = append(all, n)
-		}
 		file := r.t.File.OldPath
 		if file == "" {
 			file = r.t.File.Path
 		}
-		up[baseKey(r.t)] = &levels.Data{File: file, Fn: r.t.Name, Rule3: r.d.Rule3, Status: "new",
-			Fallbacks: sideNotes(r.d.Fallbacks, "base"), RuleMisses: sideNotes(r.d.RuleMisses, "base"), Base: levels.Empty(),
-			Head: untagged(r.d.Base), Added: all, Deleted: []int{}, Hunks: []levels.Hunk{}, H2B: levels.IntMap{}, P2B: levels.IntMap{}, Aligned: []string{}}
+		up[baseKey(r.t)] = treeNode(file, r.t.Name, r.d, "base")
 	}
 	if len(up) == 0 {
 		return nil
@@ -595,7 +609,20 @@ func upgradeTree(repo *gitx.Repo, objs *gitx.Objects, base, treeAt string, tree 
 	return nil
 }
 
-// untagged is a copy of a side without the "  # …" notes a PR's diff added to its lines: the tree serves every PR.
+// treeNode is one side of a build's function as a tree function: new, with that side as its head.
+func treeNode(file, name string, d *levels.Data, tag string) *levels.Data {
+	s := untagged(d.SideOf(tag))
+	var all []int
+	for n := s.S; n <= s.E; n++ {
+		all = append(all, n)
+	}
+	return &levels.Data{File: file, Fn: name, Rule3: d.Rule3, Status: "new",
+		Fallbacks: sideNotes(d.Fallbacks, tag), RuleMisses: sideNotes(d.RuleMisses, tag), Base: levels.Empty(),
+		Head: s, Added: all, Deleted: []int{}, Hunks: []levels.Hunk{}, H2B: levels.IntMap{}, P2B: levels.IntMap{}, Aligned: []string{}}
+}
+
+// untagged is a copy of a side without what belongs to one PR's diff: the "  # …" notes and the "•" deltas. The
+// tree serves every PR.
 func untagged(s *levels.Side) *levels.Side {
 	c := *s
 	c.Levels = map[int][]*levels.Line{}
@@ -603,6 +630,7 @@ func untagged(s *levels.Side) *levels.Side {
 		for _, l := range ls {
 			x := *l
 			x.Text = engine.Untag(l.Text)
+			x.Delta, x.DeltaCode = nil, ""
 			c.Levels[k] = append(c.Levels[k], &x)
 		}
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,14 +10,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prehistoriq/strata/internal/engine"
 	"github.com/prehistoriq/strata/internal/gitx"
 	"github.com/prehistoriq/strata/internal/levels"
+	"github.com/prehistoriq/strata/internal/store"
 )
 
 // treeModel answers init's batched prompts: a phrase per slot id, and one line per function for a rewrite.
 type treeModel struct {
 	calls int
 	fail  bool
+	word  string // the phrase of every slot; "step" when empty
 }
 
 var (
@@ -32,7 +36,11 @@ func (m *treeModel) Ask(p string) (string, float64, error) {
 	if strings.Contains(p, "Write a phrase for each slot") {
 		var out []string
 		for _, x := range reTreeSlot.FindAllStringSubmatch(p, -1) {
-			out = append(out, x[1]+": step")
+			w := m.word
+			if w == "" {
+				w = "step"
+			}
+			out = append(out, x[1]+": "+w)
 		}
 		return strings.Join(out, "\n"), 0.01, nil
 	}
@@ -193,5 +201,241 @@ func TestInitFromEarlierTree(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(log, "\n"), "from the tree of "+c1[:12]+": 1 functions kept") {
 		t.Errorf("log:\n%s", strings.Join(log, "\n"))
+	}
+}
+
+// A merge: init --from takes a changed function's head side from the PR build whose head has the same code, even when
+// the merged commit is a squash (another commit id), and builds nothing for it.
+func TestInitFromTakesPRHeads(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(a ...string) string {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, a...)...)
+		cmd.Dir = r.Dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", a, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// the PR changes g on a branch
+	trunk := run("rev-parse", "--abbrev-ref", "HEAD")
+	run("checkout", "-q", "-b", "pr")
+	os.WriteFile(filepath.Join(r.Dir, "b/y.ts"), []byte("export function g(s) {\n  const t = s.trim().toLowerCase()\n  if (!t) return 0\n  return t.length\n}\n"), 0o644)
+	run("commit", "-qam", "pr")
+	head, _ := r.RevParse("HEAD")
+	var log bytes.Buffer
+	pb, err := Build(r, c0, head, &store.PRRef{Host: "github.com", Owner: "o", Repo: "r", Number: 3}, Options{Asker: &drift{}, Log: &log, NoUpper: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	// squash merge: main gets a new commit with the PR's files
+	run("checkout", "-q", trunk)
+	run("checkout", "-q", "pr", "--", ".")
+	run("commit", "-qm", "squash")
+	merged, _ := r.RevParse("HEAD")
+	m := &treeModel{}
+	var lines []string
+	t1, err := Init(r, merged, InitOptions{Asker: m, Yes: true, From: c0, Log: func(s string) { lines = append(lines, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.calls != 0 {
+		t.Errorf("the merge made %d model calls; every function was in the earlier tree or the PR build\n%s", m.calls, strings.Join(lines, "\n"))
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "1 from builds of changes") {
+		t.Errorf("log:\n%s", strings.Join(lines, "\n"))
+	}
+	var g *levels.Data
+	for _, d := range t1.Funcs {
+		if d.Fn == "g" {
+			g = d
+		}
+	}
+	if g == nil {
+		t.Fatal("g is not in the tree")
+	}
+	var want *levels.Data
+	for _, d := range pb.Funcs {
+		if d.Fn == "g" {
+			want = d
+		}
+	}
+	if got, w := sideText(g.Head), sideText(want.Head); got != w {
+		t.Errorf("the tree's g is not the PR's head:\n%s\nPR head:\n%s", got, w)
+	}
+	for _, ls := range g.Head.Levels {
+		for _, l := range ls {
+			if engine.Untag(l.Text) != l.Text || len(l.Delta) > 0 || l.DeltaCode != "" {
+				t.Errorf("the tree keeps the PR's diff notes: %+v", l)
+			}
+		}
+	}
+}
+
+// both answers init's batched prompts like treeModel and a full build's prompts like drift.
+type both struct {
+	tree  treeModel
+	build drift
+}
+
+func (b *both) Ask(p string) (string, float64, error) {
+	// a full build's prompts: phrases as a JSON map, rewrites of a numbered level
+	if strings.Contains(p, "mapping slot id to phrase") || strings.Contains(p, "\nP3:\n") || strings.Contains(p, "\nP2:\n") {
+		return b.build.Ask(p)
+	}
+	return b.tree.Ask(p)
+}
+
+// A merged function that matches neither the earlier tree nor a PR build (here: a direct push to main changing one
+// line) is built as a change from its node in the earlier tree: only the lines over the changed code are written
+// again, the rest keep their words.
+func TestInitFromBuildsAChange(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	t0, err := Init(r, c0, InitOptions{Asker: &both{}, Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// f: one line changed, one line added; no PR build
+	x := "export function f(n) {\n  const a = n * 3\n  const b = a + 1\n  if (b > 3) {\n    log(b)\n    return b\n  }\n  return a\n}\n"
+	os.WriteFile(filepath.Join(r.Dir, "a/x.ts"), []byte(x), 0o644)
+	for _, a := range [][]string{{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "push"}} {
+		cmd := exec.Command("git", a...)
+		cmd.Dir = r.Dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", a, err, out)
+		}
+	}
+	m := &both{tree: treeModel{word: "stage"}} // a rebuild by init would say "stage"
+	var lines []string
+	t1, err := Init(r, "HEAD", InitOptions{Asker: m, Yes: true, From: c0, Log: func(s string) { lines = append(lines, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := strings.Join(lines, "\n")
+	if !strings.Contains(log, "1 built as changes") {
+		t.Errorf("f was not built as a change:\n%s", log)
+	}
+	if m.tree.calls != 0 {
+		t.Errorf("init's batched build ran (%d calls); f has a node to build on\n%s", m.tree.calls, log)
+	}
+	var old, now *levels.Data
+	for _, d := range t0.Funcs {
+		if d.Fn == "f" {
+			old = d
+		}
+	}
+	for _, d := range t1.Funcs {
+		if d.Fn == "f" {
+			now = d
+		}
+	}
+	if now == nil || old == nil {
+		t.Fatalf("f missing:\n%s", log)
+	}
+	if now.Status != "new" || len(now.Base.Levels[3]) != 0 {
+		t.Errorf("the tree's f is not a tree node: status %s", now.Status)
+	}
+	// lines over unchanged code keep the tree's words: none is init's new wording, and some are the tree's
+	if txt := sideText(now.Head); strings.Contains(txt, "stage") {
+		t.Errorf("f was rebuilt by init:\n%s", txt)
+	}
+	kept := 0
+	for _, l := range now.Head.Levels[3] {
+		for _, o := range old.Head.Levels[3] {
+			if engine.Untag(l.Text) == engine.Untag(o.Text) {
+				kept++
+				break
+			}
+		}
+	}
+	if kept < len(old.Head.Levels[3])-2 {
+		t.Errorf("only %d of %d level-3 lines of the tree were kept:\nold %v\nnew %v", kept, len(old.Head.Levels[3]), sideText(old.Head), sideText(now.Head))
+	}
+	for _, ls := range now.Head.Levels {
+		for _, l := range ls {
+			if engine.Untag(l.Text) != l.Text || len(l.Delta) > 0 {
+				t.Errorf("the tree keeps a diff's notes: %+v", l)
+			}
+		}
+	}
+}
+
+// A conflict fix: the merged code is the PR's head plus one more line. The merge builds it as a change and freezes the
+// head on the PR's head, so the lines the PR wrote keep their words.
+func TestInitFromNearPRHead(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &both{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	commit := func(extra, msg string) string {
+		x := "export function f(n) {\n  const a = n * 3\n  const b = a + 1\n  if (b > 3) {\n    return b\n  }\n" + extra + "  return a\n}\n"
+		os.WriteFile(filepath.Join(r.Dir, "a/x.ts"), []byte(x), 0o644)
+		cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", msg)
+		cmd.Dir = r.Dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git commit: %v %s", err, out)
+		}
+		c, _ := r.RevParse("HEAD")
+		return c
+	}
+	head := commit("", "pr")
+	f := &both{}
+	var log bytes.Buffer
+	pb, err := Build(r, c0, head, &store.PRRef{Host: "github.com", Owner: "o", Repo: "r", Number: 4}, Options{Asker: f, Log: &log, NoUpper: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	merged := commit("  audit(a)\n", "merge, with a conflict fix")
+	var lines []string
+	t1, err := Init(r, merged, InitOptions{Asker: f, Yes: true, From: c0, Log: func(s string) { lines = append(lines, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "1 built as changes") {
+		t.Fatalf("log:\n%s", strings.Join(lines, "\n"))
+	}
+	var pr, now *levels.Data
+	for _, d := range pb.Funcs {
+		if d.Fn == "f" {
+			pr = d
+		}
+	}
+	for _, d := range t1.Funcs {
+		if d.Fn == "f" {
+			now = d
+		}
+	}
+	// every level-2 or level-1 line over the same lower lines as in the PR's head reads as the PR wrote it
+	same := 0
+	for _, k := range []int{2, 1} {
+		before, after := covered(untagged(pr.Head), k), covered(now.Head, k)
+		for key, text := range before {
+			if t2, ok := after[key]; ok {
+				same++
+				if t2 != text {
+					t.Errorf("level %d: the PR wrote %q, the merge says %q", k, text, t2)
+				}
+			}
+		}
+	}
+	if same == 0 {
+		t.Errorf("no line covers the same lines as in the PR's head:\nPR %s\nnow %s", sideText(pr.Head), sideText(now.Head))
+	}
+}
+
+func TestInitFns(t *testing.T) {
+	r := treeRepo(t)
+	b, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"g"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Funcs) != 1 || b.Funcs[0].Fn != "g" {
+		t.Fatalf("functions %d", len(b.Funcs))
 	}
 }

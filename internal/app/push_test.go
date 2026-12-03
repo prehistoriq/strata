@@ -39,7 +39,7 @@ func (d *drift) Ask(prompt string) (string, float64, error) {
 // covered is the text of each line at level k, by the texts of the lower lines it covers: the same key in two builds
 // is a line over the same lower lines.
 func covered(s *levels.Side, k int) map[string]string {
-	out := map[string]string{}
+	out, dupes := map[string]string{}, map[string]bool{}
 	lower := s.Levels[k+1]
 	for _, l := range s.Levels[k] {
 		if l.From < 0 || l.To >= len(lower) {
@@ -49,7 +49,14 @@ func covered(s *levels.Side, k int) map[string]string {
 		for _, x := range lower[l.From : l.To+1] {
 			parts = append(parts, fmt.Sprintf("%d|%s", x.Indent, x.Text))
 		}
-		out[strings.Join(parts, "\n")] = l.Text
+		key := strings.Join(parts, "\n")
+		if _, dup := out[key]; dup {
+			dupes[key] = true
+		}
+		out[key] = l.Text
+	}
+	for k := range dupes { // two lines over the same text: ambiguous, not compared
+		delete(out, k)
 	}
 	return out
 }

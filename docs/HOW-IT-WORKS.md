@@ -484,8 +484,15 @@ unless `--yes` is given.
 #### Keep a tree current, and use it as the base of PRs
 
 1. Run `git strata init <commit> --from <earlier commit>` to make the tree of a new commit from the tree of an
-   earlier commit. A function whose code did not change keeps its lines, moved to its new line numbers. Only the
-   other functions go to the model. The earlier tree becomes the parent of the new tree.
+   earlier commit. A function whose code did not change keeps its lines, moved to its new line numbers. A function
+   whose code is the head of a `pr` or `build` in this repository takes that head side, without the notes of its
+   diff. This is what happens after a merge: the merged code is the PR's head, also after a squash or a rebase.
+   A function whose code changed in another way (a push to the branch with no PR build, a conflict fix, a formatter)
+   is built as a change from its node in the earlier tree, with the full method: the lines over code that did not
+   change stay, and only the lines above the changed code are written again. When a PR build has a head that is
+   close to the code, the build also keeps that head's lines where they still cover the same code. Only a function
+   with no node and no build (a new function that no PR build made) is built by the tree method. The earlier tree
+   becomes the parent of the new tree.
 2. When the base commit of a `pr` or `build` has a tree, the build reads the base side of each function from the
    tree. The tree's lines are the earlier lines of the base side (section 7.3): the build keeps each line that passes
    the rules, and writes the other lines with the full method of section 4.
