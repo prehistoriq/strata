@@ -27,6 +27,8 @@ The tests in `internal/output` check that every key in the output is in the sche
 | `build`, `pr` with `--dry-run` | `plan` |
 | `ls` | `builds` |
 | `log <range\|pr>` | `history` |
+| `fetch [rev]` | `fetch` |
+| `push` | `push` |
 | `parse <file\|rev:path>` | `parse` |
 | `diff <range\|pr>` | `diff` |
 | a failure | `error` (on stderr) |
@@ -286,6 +288,8 @@ plan:    { schema, kind: "plan", change, functions: [{ file, name, status, chang
            leftOut, changedFunctions, estimate }
 builds:  { schema, kind: "builds", builds: [{ ref, name, pr | null, base?, head?, commit, created, subject }] }
 history: { schema, kind: "history", ref, builds: [{ commit, parent?, created, subject }] }
+fetch:   { schema, kind: "fetch", remote, refs: [{ ref, state, from?, to?, why? }] }
+push:    { schema, kind: "push", remote, refs: [{ ref, state, from?, to?, why? }] }
 error:   { schema, kind: "error", error: { message } }
 ```
 
@@ -295,6 +299,23 @@ error:   { schema, kind: "error", error: { message } }
   supported files before any is left out.
 - In `builds`, `pr` is `null` for a build of a pair, which has `base` and `head` instead, and for a tree build, which
   has only `head` and the `name` `tree:<12 hex digits>`.
+- `fetch.refs` and `push.refs` are the trees and PR builds the command looked at, one entry per ref. In `fetch`,
+  `from` is the local commit before and `to` the commit after; in `push`, `from` is the remote's commit (absent when
+  the remote had none) and `to` the local one. `state` is one of these:
+
+  | `state` | Meaning |
+  |---|---|
+  | `fetched` | the ref was not here; it now is the remote's |
+  | `updated` | the remote's builds on the local one; the local ref moved forward to it |
+  | `kept` | the local ref builds on the remote's (a build here, not pushed yet); it stays |
+  | `replaced` | the two moved apart: another machine's build reached the remote first, and it replaces the local one |
+  | `current` | both are the same |
+  | `pushed` | the remote had none, or the local one builds on it; the remote now has the local one |
+  | `skipped` | the remote has a build the local one does not build on; nothing was sent (run `fetch`) |
+  | `refused` | git refused the push, for example because another push came first; `why` has git's reason |
+
+  `why` explains `kept`, `replaced`, `skipped` and `refused`. Neither command forces a ref, and `push` exits 0 also
+  when it skipped or git refused a ref: read the states.
 - `history.builds` is newest first. A rebuild is a commit on the build before it, and `parent` names that build.
 
 ## Make a page
