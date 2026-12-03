@@ -104,6 +104,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		return nil, err
 	}
 	var fromTree *store.Build // init --from: the earlier tree
+	var keptTree *store.Build // the tree whose lines the new tree keeps: the earlier tree, or the commit's own (--fn)
 	switch {
 	case opt.From != "" && len(opt.Fns) > 0:
 		return nil, fmt.Errorf("--fn cannot be used with --from: the other functions would not be carried forward")
@@ -113,19 +114,32 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		if fromTree, err = readTree(repo, opt.From); err != nil {
 			return nil, err
 		}
-		opt.Paths = fromTree.Meta.Paths
+		opt.Paths, keptTree = fromTree.Meta.Paths, fromTree
 	case len(opt.Fns) > 0:
-		t, err := readTree(repo, head)
-		if err != nil {
+		if repo.Ref(TreeRef(head)) == "" {
 			return nil, fmt.Errorf("%s has no tree: run init there first; --fn then rebuilds the named functions", head[:12])
 		}
+		if keptTree, err = readTree(repo, head); err != nil {
+			return nil, err
+		}
 		if len(opt.Paths) == 0 {
-			opt.Paths = t.Meta.Paths // --fn does not widen a tree of some folders
+			opt.Paths = keptTree.Meta.Paths // --fn does not widen a tree of some folders
 		}
 	}
 	P, err := prompts.Load(opt.Prompts)
 	if err != nil {
 		return nil, err
+	}
+	if keptTree != nil {
+		// a tree's lines follow one set of prompts, and cover the functions its --tests and --max-lines chose
+		if keptTree.Meta.Prompts != P.Hash {
+			return nil, fmt.Errorf("the tree of %s was written with other prompts (%.12s, these are %.12s): pass the --prompts it was built with",
+				keptTree.Meta.Head[:12], keptTree.Meta.Prompts, P.Hash)
+		}
+		opt.Tests = keptTree.Meta.Tests
+		if keptTree.Meta.MaxLines > 0 {
+			opt.MaxLines = keptTree.Meta.MaxLines
+		}
 	}
 	out, err := repo.Run("ls-tree", "-r", "--name-only", head)
 	if err != nil {
@@ -133,7 +147,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	}
 	meta := store.Meta{Engine: baseline.Version, Binary: binaryID(), Model: opt.Model, Prompts: P.Hash, Rule3: "fn", Base: EmptyTree, Head: head,
 		Functions: []store.FnEntry{}, Skipped: []store.FnEntry{}, Outside: []store.FileCount{}, Unsupported: []store.FileCount{},
-		Paths: opt.Paths, Created: time.Now().UTC().Format(time.RFC3339)}
+		Paths: opt.Paths, Tests: opt.Tests, MaxLines: opt.MaxLines, Created: time.Now().UTC().Format(time.RFC3339)}
 	var fns []*baseline.Fn
 	var other []string
 	seen := map[string]bool{} // the files this build covers

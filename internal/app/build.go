@@ -348,7 +348,16 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 	var tree *store.Build
 	if !opt.Fresh {
 		if treeAt = repo.Ref(TreeRef(base)); treeAt != "" {
-			if tb, err := store.Read(objs, treeAt); err == nil {
+			tb, err := store.Read(objs, treeAt)
+			switch {
+			case err != nil:
+				opt.logf("the tree %s can not be read (%v); building the base sides fresh", treeAt[:12], err)
+				treeAt = ""
+			case tb.Meta.Prompts != P.Hash || tb.Meta.Rule3 != opt.Rule3:
+				// the tree's lines follow other prompts or another --rule3: neither read nor written
+				opt.logf("the tree of the base was not read: its prompts or --rule3 differ from this build's")
+				treeAt = ""
+			default:
 				tree = tb
 				for _, d := range tb.Funcs {
 					if d.Head != nil && len(d.Head.Levels[3]) > 0 {
@@ -362,9 +371,6 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 					}
 				}
 				opt.logf("base from the tree %s: %d of %d functions", treeAt[:12], n, len(targets))
-			} else {
-				opt.logf("the tree %s can not be read (%v); building the base sides fresh", treeAt[:12], err)
-				treeAt = ""
 			}
 		}
 	}

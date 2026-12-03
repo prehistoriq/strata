@@ -119,8 +119,8 @@ func TestPRBaseFromTree(t *testing.T) {
 	if _, err := Build(r, base, head1, nil, Options{Asker: f, Log: &log, NoUpper: true, Rule3: "hunk"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(log.String(), "prompts or --rule3 differ") || r.Ref(TreeRef(base)) != tree2 {
-		t.Errorf("a --rule3 hunk build wrote to the tree\n%s", log.String())
+	if strings.Contains(log.String(), "base from the tree") || r.Ref(TreeRef(base)) != tree2 {
+		t.Errorf("a --rule3 hunk build read or wrote the tree\n%s", log.String())
 	}
 
 	// PR 2, on the same base, with no cached answers (another machine, say): the same base, word for word

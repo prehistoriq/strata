@@ -60,7 +60,9 @@ type Meta struct {
 	Skipped     []FnEntry   `json:"skipped"`
 	Outside     []FileCount `json:"outside"`
 	Unsupported []FileCount `json:"unsupported"`
-	Paths       []string    `json:"paths,omitempty"` // a tree build of only these paths (init --path)
+	Paths       []string    `json:"paths,omitempty"`    // a tree build of only these paths (init --path)
+	Tests       bool        `json:"tests,omitempty"`    // a tree build with test functions (init --tests)
+	MaxLines    int         `json:"maxLines,omitempty"` // a tree build's --max-lines
 	Calls       int         `json:"calls"`
 	Cached      int         `json:"cached"`
 	Frozen      int         `json:"frozen"`

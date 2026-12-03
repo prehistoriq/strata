@@ -503,7 +503,9 @@ tree among its ancestors, `sync` stops instead of building the whole tree.
    change stay, and only the lines above the changed code are written again. When a PR build has a head that is
    close to the code, the build also keeps that head's lines where they still cover the same code. Only a function
    with no node and no build (a new function that no PR build made) is built by the tree method. The earlier tree
-   becomes the parent of the new tree, and the new tree covers the same folders (`--path` and `--fn` are refused).
+   becomes the parent of the new tree, and the new tree covers the same folders, with the same `--tests` and `--max-lines` (`--path` and `--fn`
+   are refused). The earlier tree must have been built with the same `--prompts`; a PR build reads and writes the
+   tree only when its prompts and `--rule3` are the tree's.
 2. When the base commit of a `pr` or `build` has a tree, the build reads the base side of each function from the
    tree. The tree's lines are the earlier lines of the base side (section 7.3): the build keeps each line that passes
    the rules, and writes the other lines with the full method of section 4.

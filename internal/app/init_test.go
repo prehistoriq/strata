@@ -642,3 +642,65 @@ func TestInitFromSkipsOtherRuleHeads(t *testing.T) {
 		t.Errorf("a --rule3 hunk head was taken:\n%s", log)
 	}
 }
+
+// relabel gives the tree of a commit other prompts, as if init had run with --prompts.
+func relabel(t *testing.T, r *gitx.Repo, c string) {
+	t.Helper()
+	tb, err := readTree(r, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, err := r.OpenObjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer objs.Close()
+	tb.Meta.Prompts, tb.Parent = "other", ""
+	id, err := store.Write(objs, tb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetRef(TreeRef(c), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A tree's lines follow one set of prompts: --from and --fn refuse a tree written with other prompts.
+func TestInitOtherPrompts(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	relabel(t, r, c0)
+	if _, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"g"}}); err == nil || !strings.Contains(err.Error(), "prompts") {
+		t.Errorf("--fn on a tree of other prompts: %v", err)
+	}
+	os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte("a {}\n"), 0o644)
+	commitAll(t, r.Dir, "css")
+	if _, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, From: c0}); err == nil || !strings.Contains(err.Error(), "prompts") {
+		t.Errorf("--from a tree of other prompts: %v", err)
+	}
+}
+
+// --from keeps the earlier tree's choice of tests and --max-lines, as it keeps its folders.
+func TestInitFromKeepsTests(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true, Tests: true}); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte("a {}\n"), 0o644)
+	commitAll(t, r.Dir, "css")
+	b, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, From: c0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, d := range b.Funcs {
+		names = append(names, d.Fn)
+	}
+	if !slices.Contains(names, "k") || !b.Meta.Tests {
+		t.Errorf("the test function was dropped: %v (tests %v)", names, b.Meta.Tests)
+	}
+}
