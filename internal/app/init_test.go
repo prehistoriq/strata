@@ -704,3 +704,37 @@ func TestInitFromKeepsTests(t *testing.T) {
 		t.Errorf("the test function was dropped: %v (tests %v)", names, b.Meta.Tests)
 	}
 }
+
+// A tree written before trees recorded --tests (Tests false) keeps the test functions the command line asks for.
+func TestInitFromOldTreeTests(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	tb, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true, Tests: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, err := r.OpenObjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb.Meta.Tests, tb.Parent = false, ""
+	old, err := store.Write(objs, tb)
+	objs.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetRef(TreeRef(c0), old)
+	os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte("a {}\n"), 0o644)
+	commitAll(t, r.Dir, "css")
+	b, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, From: c0, Tests: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range b.Funcs {
+		found = found || d.Fn == "k"
+	}
+	if !found {
+		t.Error("--tests on an old tree dropped the test function")
+	}
+}

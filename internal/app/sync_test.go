@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"github.com/prehistoriq/strata/internal/gitx"
+	"github.com/prehistoriq/strata/internal/store"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,5 +91,59 @@ func TestSyncPathTwice(t *testing.T) {
 		}
 		os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte(fmt.Sprintf("a { %d }\n", i)), 0o644)
 		commitAll(t, r.Dir, "css")
+	}
+}
+
+// A sync stopped by a limit leaves an unfinished tree; the next sync finishes it.
+func TestSyncFinishesAPartialTree(t *testing.T) {
+	r := treeRepo(t)
+	if _, err := Sync(r, "HEAD", InitOptions{Asker: &both{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	// f changes (a build as a change, which uses the one call) and w is new (left out at --max-calls 1)
+	x := "export function f(n) {\n  const a = n * 3\n  const b = a + 1\n  if (b > 3) {\n    return b\n  }\n  return a\n}\n"
+	os.WriteFile(filepath.Join(r.Dir, "a/x.ts"), []byte(x), 0o644)
+	os.WriteFile(filepath.Join(r.Dir, "a/w.ts"), []byte("export function w(s) {\n  return s + 1\n}\n"), 0o644)
+	commitAll(t, r.Dir, "f and w")
+	t.Setenv("STRATA_CACHE", filepath.Join(t.TempDir(), "cache"))
+	var first []string
+	b, err := Sync(r, "HEAD", InitOptions{Asker: &both{}, Yes: true, MaxCalls: 1, Log: func(s string) { first = append(first, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unfinished := func(b *store.Build) int {
+		n := 0
+		for _, e := range b.Meta.Skipped {
+			if strings.HasPrefix(e.Reason, "not built") {
+				n++
+			}
+		}
+		return n
+	}
+	if unfinished(b) == 0 {
+		t.Fatalf("the limit left nothing out: %+v\n%s", b.Meta.Skipped, strings.Join(first, "\n"))
+	}
+	var lines []string
+	b, err = Sync(r, "HEAD", InitOptions{Asker: &both{}, Yes: true, Log: func(s string) { lines = append(lines, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b == nil || unfinished(b) != 0 {
+		t.Errorf("the second sync did not finish the tree:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// After the built-in prompts change, the error says how to start a new tree.
+func TestSyncOtherPrompts(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	relabel(t, r, c0)
+	os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte("a {}\n"), 0o644)
+	commitAll(t, r.Dir, "css")
+	if _, err := Sync(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true}); err == nil || !strings.Contains(err.Error(), "git strata init ") {
+		t.Errorf("sync on a tree of other prompts: %v", err)
 	}
 }

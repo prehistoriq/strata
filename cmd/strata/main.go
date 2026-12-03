@@ -33,7 +33,7 @@ commands:
   init [rev]              a rough tree of every function at a revision (default HEAD), in a few batched calls;
                           read it with: show tree:<rev>
   sync [rev]              bring the tree up to a revision (default HEAD): init --from the newest ancestor with
-                          a tree; nothing when rev has one; a full init when no ancestor has one
+                          a tree; nothing when rev has a finished one; a full init when no ancestor has one
   show <range|pr>         show a build: --level summary|1|2|3|code, --fn name; tree:<rev> for init's
   ls                      list the builds in this repository
   log <range|pr>          list the builds of one pair (a rebuild is a new commit on the old one); also tree:<rev>

@@ -133,12 +133,17 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	if keptTree != nil {
 		// a tree's lines follow one set of prompts, and cover the functions its --tests and --max-lines chose
 		if keptTree.Meta.Prompts != P.Hash {
-			return nil, fmt.Errorf("the tree of %s was written with other prompts (%.12s, these are %.12s): pass the --prompts it was built with",
-				keptTree.Meta.Head[:12], keptTree.Meta.Prompts, P.Hash)
+			return nil, fmt.Errorf("the tree of %s was written with other prompts (%.12s, these are %.12s): pass the --prompts it was built with, "+
+				"or start a new tree with: git strata init %.12s", keptTree.Meta.Head[:12], keptTree.Meta.Prompts, P.Hash, head)
 		}
-		opt.Tests = keptTree.Meta.Tests
-		if keptTree.Meta.MaxLines > 0 {
-			opt.MaxLines = keptTree.Meta.MaxLines
+		// tests: also when the command line asks (a tree written before trees recorded --tests says false)
+		if keptTree.Meta.Tests && !opt.Tests {
+			logf("the tree has test functions: building with --tests")
+		}
+		opt.Tests = opt.Tests || keptTree.Meta.Tests
+		if m := keptTree.Meta.MaxLines; m > 0 && m != opt.MaxLines {
+			logf("the tree was built with --max-lines %d: using it", m)
+			opt.MaxLines = m
 		}
 	}
 	out, err := repo.Run("ls-tree", "-r", "--name-only", head)

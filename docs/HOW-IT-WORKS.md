@@ -489,7 +489,7 @@ unless `--yes` is given.
 
 Run `git strata sync` after each merge to the main branch, by hand or in CI. It finds the newest ancestor of
 `HEAD` (or of `sync <rev>`) that has a tree, and runs `init --from` that commit (step 1). When the commit has a
-tree, it does nothing. When no ancestor has a tree, it builds a full tree, as `init` does. It takes the options of
+tree, it does nothing, unless `--max-cost` or `--max-calls` stopped that tree's build: then it builds the rest. When no ancestor has a tree, it builds a full tree, as `init` does. It takes the options of
 `init`, except `--from` and `--fn`; `--path` applies only to a first tree, and later trees keep its folders. In CI,
 fetch enough history to reach a commit with a tree, and fetch `refs/strata/*` first: in a shallow clone with no
 tree among its ancestors, `sync` stops instead of building the whole tree.

@@ -28,8 +28,16 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		return nil, err
 	}
 	if repo.Ref(TreeRef(head)) != "" {
-		logf("%s already has a tree; nothing to do", head[:12])
-		return nil, nil
+		t, err := readTree(repo, head)
+		if err != nil {
+			return nil, err
+		}
+		if !unfinished(t) {
+			logf("%s already has a tree; nothing to do", head[:12])
+			return nil, nil
+		}
+		// a sync stopped by --max-cost or --max-calls: build again from the earlier tree; answers are cached
+		logf("the tree of %s is unfinished (a limit stopped it); building the rest", head[:12])
 	}
 	from, err := nearestTree(repo, head)
 	if err != nil {
@@ -49,6 +57,16 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	}
 	opt.From = from
 	return Init(repo, head, opt)
+}
+
+// unfinished tells whether a tree left out functions because a limit stopped its build.
+func unfinished(t *store.Build) bool {
+	for _, e := range t.Meta.Skipped {
+		if strings.HasPrefix(e.Reason, "not built: the build reached") {
+			return true
+		}
+	}
+	return false
 }
 
 // nearestTree is the newest ancestor of head (head left out) that has a tree; "" when none has one.

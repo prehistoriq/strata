@@ -321,8 +321,8 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 	// a rebuild: the earlier build is the parent, and its lines are kept where still valid
 	parent := ""
 	prior := map[string]*levels.Data{}
-	var priorModels []string // the models whose text the earlier build may hold
-	if !opt.Fresh {
+	var priorModels []string        // the models whose text the earlier build may hold
+	if !opt.Fresh && !opt.Scratch { // a scratch build (init --from) builds on the tree and PR heads, not a pair build
 		parent = repo.Ref(PairRef(base, head))
 		if parent == "" && prRef != nil {
 			// a new push to the PR: build on the PR's last build, so lines over code the push did not touch keep
@@ -559,11 +559,7 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 		}
 	}
 	opt.logf("built %d functions (%d left out): %d model calls, %d cached answers, %s; build %s", len(build.Funcs), len(build.Meta.Skipped), build.Meta.Calls, build.Meta.Cached, build.Meta.Spent(), commit[:12])
-	switch {
-	case tree == nil:
-	case build.Meta.Prompts != tree.Meta.Prompts || build.Meta.Rule3 != tree.Meta.Rule3:
-		opt.logf("the tree was not updated: this build's prompts or --rule3 differ from the tree's")
-	default:
+	if tree != nil { // read only with the tree's prompts and --rule3 (above)
 		if err := upgradeTree(repo, objs, base, treeAt, tree, results, build.Meta.Wrote(), opt.logf); err != nil {
 			opt.logf("the tree was not updated: %v", err)
 		}
