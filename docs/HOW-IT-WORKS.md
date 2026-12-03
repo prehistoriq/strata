@@ -515,8 +515,10 @@ tree among its ancestors, `sync` stops instead of building the whole tree.
    also on a computer with an empty cache.
 4. If the tree moved during the build, the command does not write back. `--fresh` does not read the tree.
 5. Share the trees and PR builds with `git strata fetch` and `git strata push`, as branches are shared. Fetch takes the
-   remote's tree of the build's base (or of its newest ancestor) and every PR build. Push sends the refs that are new
-   on the remote or ahead of the remote's, and never forces. Two computers that build a tree of the same commit, or
+   remote's tree of `HEAD` or of the commit you name (or of its newest ancestor that has one), and every PR build. A
+   PR build reads the tree of its base, the commit the PR branched from: when that tree is not here, the build names
+   the base, and `git strata fetch <base>` takes it. Push sends the refs that are new on the remote or ahead of the
+   remote's, and never forces. Two computers that build a tree of the same commit, or
    write back to the same tree, make two different commits: the one that reaches the remote first stays. The other
    push is skipped (or refused by git, when the two pushes race), and the next fetch replaces the local commit with
    the remote's. Then the next PR build on that base reads the remote's tree and writes back on top of it.

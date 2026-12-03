@@ -141,10 +141,12 @@ Share trees and PR builds the way you share branches. `git strata fetch` takes f
 `HEAD` needs (`HEAD`'s, or its newest ancestor's) and every PR build; `git strata push` sends the trees and PR builds
 that are new there or ahead of its own (`--remote <name>` for another remote). Push never forces: when another machine
 pushed a build of the same commit or PR first, that one stays, and the next fetch takes it here too. So a team needs
-no machine that owns the trees: everyone fetches before a build and pushes after it.
+no machine that owns the trees: everyone fetches before a build and pushes after it. A PR build reads the tree of the
+commit the PR branched from, which need not be `HEAD`: when that tree is not here, `git strata pr` names the commit,
+and `git strata fetch <commit>` takes the remote's.
 
 ```sh
-git strata fetch            # before a build: the base's tree and the PR builds
+git strata fetch            # before a build: HEAD's tree (or its newest ancestor's) and the PR builds
 git strata sync             # after a merge, when nobody has pushed its tree yet (pays only for unbuilt code)
 git strata pr 5510          # reads its base from the tree, rebuilds only what changed
 git strata push             # shares the tree, its write-back and the PR build

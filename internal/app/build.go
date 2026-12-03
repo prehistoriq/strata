@@ -372,6 +372,9 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 				}
 				opt.logf("base from the tree %s: %d of %d functions", treeAt[:12], n, len(targets))
 			}
+		} else {
+			// fetch with no argument takes HEAD's tree, which is not this base when the PR branched earlier
+			opt.logf("no tree of the base %s here (git strata fetch %s takes the remote's, if it has one)", base[:12], base)
 		}
 	}
 	cache, err := model.OpenCache(CachePath())
