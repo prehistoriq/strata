@@ -81,6 +81,10 @@ func Fetch(repo *gitx.Repo, remote, rev string, logf func(string, ...any)) ([]Mo
 	for _, c := range strings.Fields(revs) {
 		if _, ok := refs[TreeRef(c)]; ok {
 			want = append(want, TreeRef(c))
+			if c != head {
+				// a build on head reads only head's own tree; sync builds it from this one
+				logf("%s has no tree of %s; taking its ancestor %s's (git strata sync %s builds the tree of %s)", remote, head[:12], c[:12], rev, head[:12])
+			}
 			break
 		}
 	}
@@ -106,7 +110,7 @@ func Fetch(repo *gitx.Repo, remote, rev string, logf func(string, ...any)) ([]Mo
 			repo.Run("update-ref", "-d", stageNS+strings.TrimPrefix(ref, "refs/"))
 		}
 	}()
-	if _, err := repo.Run(append([]string{"fetch", "--quiet", "--no-tags", remote}, specs...)...); err != nil {
+	if _, err := repo.Run(append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote}, specs...)...); err != nil {
 		return nil, err
 	}
 	moved := []Moved{}

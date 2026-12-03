@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -78,10 +80,18 @@ func TestFetchTakesTheNearestTreeAndThePRBuilds(t *testing.T) {
 	if s := states(ms); s[TreeRef(c[0])] != "pushed" || s[TreeRef(c[1])] != "pushed" || s[pr] != "pushed" {
 		t.Fatalf("push: %v", s)
 	}
-	// b is at c2, which has no tree: it takes c1's, the newest ancestor's, not c0's
-	ms, err = Fetch(b, "origin", c[2], quiet)
+	// b is at c2, which has no tree: it takes c1's, the newest ancestor's, not c0's, and says sync builds c2's
+	var logged []string
+	ms, err = Fetch(b, "origin", c[2], func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], "git strata sync "+c[2]) {
+		t.Fatalf("fetch of an ancestor's tree logged %q", logged)
+	}
+	// the user's FETCH_HEAD is not strata's to write
+	if _, err := os.Stat(filepath.Join(b.Dir, ".git", "FETCH_HEAD")); err == nil {
+		t.Fatal("fetch wrote FETCH_HEAD")
 	}
 	if s := states(ms); len(s) != 2 || s[TreeRef(c[1])] != "fetched" || s[pr] != "fetched" {
 		t.Fatalf("fetch: %v", s)
