@@ -180,7 +180,8 @@ func TestKeysInSchema(t *testing.T) {
 		Base: parsed.Functions[0].Fn, Head: parsed.Functions[0].Fn, Added: []int{2}, Deleted: []int{2}, Hunks: []levels.Hunk{{Os: 2, Oc: 1, Ns: 2, Nc: 1}},
 		H2B: levels.IntMap{1: 1}, P2B: levels.IntMap{2: 2}, Spans: engine.Spans{Head: []engine.Span{{N: 2, Last: 2, Toks: []string{"1"}, Need: []string{"1"}}}}}}}
 	docs := []any{b, ErrorOf("x"), HistoryOf("r", nil), BuildsOf(nil), ParseOf(parsed, strings.Repeat("c", 40)), DiffOf(diff, nil),
-		&Plan{Head: head(KindPlan), Estimate: 2, Functions: []FnEntry{{Estimate: 1}}}}
+		&Plan{Head: head(KindPlan), Estimate: 2, Functions: []FnEntry{{Estimate: 1}}},
+		SharedOf(KindFetch, "origin", []app.Moved{{Ref: "refs/strata/tree/a", State: "replaced", From: strings.Repeat("a", 40), To: strings.Repeat("b", 40), Why: "w"}})}
 	missing := map[string]bool{}
 	var keys func(path string, v any)
 	keys = func(path string, v any) {

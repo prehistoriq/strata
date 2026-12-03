@@ -25,6 +25,8 @@ const (
 	KindPlan    = "plan"    // what a build would build: build/pr --dry-run
 	KindParse   = "parse"   // one file's functions, slots and names: parse
 	KindDiff    = "diff"    // the changed functions of a pair, with line maps and spans: diff
+	KindFetch   = "fetch"   // what fetch took from a remote: fetch
+	KindPush    = "push"    // what push sent to a remote: push
 	KindError   = "error"
 )
 
@@ -180,6 +182,31 @@ func HistoryOf(ref string, es []app.LogEntry) *History {
 	d := &History{Head: head(KindHistory), Ref: ref, Builds: []HistoryEntry{}}
 	for _, e := range es {
 		d.Builds = append(d.Builds, HistoryEntry{Commit: e.Commit, Parent: e.Parent, Created: e.Created, Subject: e.Subject})
+	}
+	return d
+}
+
+// SharedRef is what fetch or push did to one tree or PR build.
+type SharedRef struct {
+	Ref   string `json:"ref"`
+	State string `json:"state"`
+	From  string `json:"from,omitempty"` // fetch: the local commit before; push: the remote's
+	To    string `json:"to,omitempty"`   // the commit after
+	Why   string `json:"why,omitempty"`
+}
+
+// Shared is the document of fetch and push.
+type Shared struct {
+	Head
+	Remote string      `json:"remote"`
+	Refs   []SharedRef `json:"refs"`
+}
+
+// SharedOf is the document of fetch (kind fetch) or push (kind push).
+func SharedOf(kind, remote string, ms []app.Moved) *Shared {
+	d := &Shared{Head: head(kind), Remote: remote, Refs: []SharedRef{}}
+	for _, m := range ms {
+		d.Refs = append(d.Refs, SharedRef{Ref: m.Ref, State: m.State, From: m.From, To: m.To, Why: m.Why})
 	}
 	return d
 }

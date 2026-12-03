@@ -137,8 +137,18 @@ whole. `sync` does this for you: run it after each merge, and it starts from the
 upgraded to the full method, so every PR on that base reads the base in the same words. Details:
 `docs/HOW-IT-WORKS.md` section 8.5.
 
-Share builds with `git push <remote> 'refs/strata/*'`; fetch them with
-`git fetch <remote> 'refs/strata/*:refs/strata/*'`.
+Share trees and PR builds the way you share branches. `git strata fetch` takes from `origin` the tree a build of
+`HEAD` needs (`HEAD`'s, or its newest ancestor's) and every PR build; `git strata push` sends the trees and PR builds
+that are new there or ahead of its own (`--remote <name>` for another remote). Push never forces: when another machine
+pushed a build of the same commit or PR first, that one stays, and the next fetch takes it here too. So a team needs
+no machine that owns the trees: everyone fetches before a build and pushes after it.
+
+```sh
+git strata fetch            # before a build: the base's tree and the PR builds
+git strata sync             # after a merge, when nobody has pushed its tree yet (pays only for unbuilt code)
+git strata pr 5510          # reads its base from the tree, rebuilds only what changed
+git strata push             # shares the tree, its write-back and the PR build
+```
 
 ## Cost
 

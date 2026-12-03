@@ -24,6 +24,9 @@
     },
     {
       "$ref": "#/$defs/diffDoc"
+    },
+    {
+      "$ref": "#/$defs/sharedDoc"
     }
   ],
   "$defs": {
@@ -1583,6 +1586,67 @@
         },
         "source": {
           "type": "string"
+        }
+      }
+    },
+    "sharedDoc": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "remote",
+        "refs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "kind": {
+          "enum": [
+            "fetch",
+            "push"
+          ]
+        },
+        "remote": {
+          "type": "string"
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "fetched",
+                  "updated",
+                  "kept",
+                  "replaced",
+                  "current",
+                  "pushed",
+                  "skipped",
+                  "refused"
+                ]
+              },
+              "from": {
+                "$ref": "#/$defs/oid"
+              },
+              "to": {
+                "$ref": "#/$defs/oid"
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }

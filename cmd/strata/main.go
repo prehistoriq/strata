@@ -25,7 +25,7 @@ var version = "dev"
 const usage = `usage: git strata <command> [options]
 
 Pseudocode levels of a change: each changed function as short programs at three levels, base against head.
-Builds are git objects under refs/strata/ (share them with: git push <remote> 'refs/strata/*').
+Builds are git objects under refs/strata/; fetch and push share the trees and PR builds with a remote.
 
 commands:
   build <base>..<head>    build the changed functions of a pair of revisions
@@ -34,6 +34,10 @@ commands:
                           read it with: show tree:<rev>
   sync [rev]              bring the tree up to a revision (default HEAD): init --from the newest ancestor with
                           a tree; nothing when rev has a finished one; a full init when no ancestor has one
+  fetch [rev]             take from a remote the tree a build of rev needs (rev's, or its newest ancestor's) and
+                          every PR build; a local build that is ahead is kept (--remote r, default origin)
+  push                    send to a remote the trees and PR builds that are new there or ahead of its own; never
+                          forces: one another machine pushed first is left, and fetch takes it (--remote r)
   show <range|pr>         show a build: --level summary|1|2|3|code, --fn name; tree:<rev> for init's
   ls                      list the builds in this repository
   log <range|pr>          list the builds of one pair (a rebuild is a new commit on the old one); also tree:<rev>
@@ -370,6 +374,51 @@ func main() {
 		}
 		for _, e := range es {
 			fmt.Printf("%s %s %s\n", e.Short, e.Created[:10], e.Subject)
+		}
+	case "fetch", "push":
+		remote := fs.String("remote", "origin", "")
+		quiet := fs.Bool("q", false, "")
+		out := outputFlag(fs)
+		pos := parse(fs, args)
+		setOutput(*out)
+		if cmd == "push" && len(pos) > 0 || len(pos) > 1 {
+			die("%s takes %s (see git strata help)", cmd, map[string]string{"fetch": "at most one revision", "push": "no argument"}[cmd])
+		}
+		dir := repoHere()
+		if dir == nil {
+			die("not in a git repository")
+		}
+		logf := func(f string, a ...any) {
+			if !*quiet {
+				fmt.Fprintf(os.Stderr, f+"\n", a...)
+			}
+		}
+		var ms []app.Moved
+		var err error
+		if cmd == "fetch" {
+			rev := "HEAD"
+			if len(pos) == 1 {
+				rev = pos[0]
+			}
+			ms, err = app.Fetch(dir, *remote, rev, logf)
+		} else {
+			ms, err = app.Push(dir, *remote)
+		}
+		if err != nil {
+			die("%v", err)
+		}
+		if asJSON {
+			emit(output.SharedOf(cmd, *remote, ms))
+			return
+		}
+		for _, m := range ms {
+			if m.State != "current" {
+				why := ""
+				if m.Why != "" {
+					why = " (" + m.Why + ")"
+				}
+				fmt.Printf("%s %s%s\n", m.State, m.Ref, why)
+			}
 		}
 	case "parse":
 		fns := &multi{}

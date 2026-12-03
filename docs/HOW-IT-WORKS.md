@@ -492,7 +492,7 @@ Run `git strata sync` after each merge to the main branch, by hand or in CI. It 
 tree, it does nothing, unless `--max-cost` or `--max-calls` stopped that tree's build: then it builds the rest, in that
 tree's folders and with its `--tests` and `--max-lines`. When no ancestor has a tree, it builds a full tree, as `init` does. It takes the options of
 `init`, except `--from` and `--fn`; `--path` applies only to a first tree, and later trees keep its folders. In CI,
-fetch enough history to reach a commit with a tree, and fetch `refs/strata/*` first: in a shallow clone with no
+fetch enough history to reach a commit with a tree, and run `git strata fetch` first: in a shallow clone with no
 tree among its ancestors, `sync` stops instead of building the whole tree.
 
 1. Run `git strata init <commit> --from <earlier commit>` to make the tree of a new commit from the tree of an
@@ -514,10 +514,12 @@ tree among its ancestors, `sync` stops instead of building the whole tree.
    the notes (`# …`) that belong to the PR's diff. The next PR on the same base reads the base in the same words,
    also on a computer with an empty cache.
 4. If the tree moved during the build, the command does not write back. `--fresh` does not read the tree.
-5. Because PR builds write to `refs/strata/tree/<base>`, two computers that build PRs on the same base make two
-   different trees, and a push of the second one is refused (not a fast-forward). Let one computer own the trees
-   (for example, CI that runs `sync` and builds the PRs). A forced push (`+refs/strata/tree/*`) keeps the pusher's
-   trees, not the newest ones: fetch the remote's trees with a forced fetch first.
+5. Share the trees and PR builds with `git strata fetch` and `git strata push`, as branches are shared. Fetch takes the
+   remote's tree of the build's base (or of its newest ancestor) and every PR build. Push sends the refs that are new
+   on the remote or ahead of the remote's, and never forces. Two computers that build a tree of the same commit, or
+   write back to the same tree, make two different commits: the one that reaches the remote first stays. The other
+   push is skipped (or refused by git, when the two pushes race), and the next fetch replaces the local commit with
+   the remote's. Then the next PR build on that base reads the remote's tree and writes back on top of it.
 
 ### 8.6 Use the JSON output in a tool
 
