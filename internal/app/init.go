@@ -35,6 +35,7 @@ type InitOptions struct {
 	Tests      bool
 	Prompts    string
 	Paths      []string    // only files under these paths (prefixes); all when empty
+	From       string      // an earlier commit with a tree: its functions whose code is unchanged are kept, not built
 	Asker      model.Asker // for tests; nil opens Model
 	Log        func(string)
 }
@@ -169,6 +170,31 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	if len(fns) == 0 {
 		return nil, fmt.Errorf("no functions to build at %s", head[:12])
 	}
+	// --from: carry the earlier commit's tree forward; only functions whose code changed go to the model
+	var carried []*levels.Data
+	var carriedSrc []string // each carried function's file, for its blob
+	var fromTree *store.Build
+	if opt.From != "" {
+		if fromTree, err = readTree(repo, opt.From); err != nil {
+			return nil, err
+		}
+		earlier := map[string]*levels.Data{}
+		for _, d := range fromTree.Funcs {
+			earlier[d.File+"\x00"+d.Fn] = d
+		}
+		var rest []*baseline.Fn
+		for _, f := range fns {
+			if d := earlier[f.File+"\x00"+f.Name]; d != nil && sameCode(d.Head, f.Lines, f.S, f.E) {
+				carried = append(carried, moved(d, f.S-d.Head.S, f.Lines))
+				carriedSrc = append(carriedSrc, strings.Join(f.Lines, "\n"))
+				size -= float64(f.E - f.S + 1)
+				continue
+			}
+			rest = append(rest, f)
+		}
+		logf("from the tree of %s: %d functions kept, %d to build", fromTree.Meta.Head[:12], len(carried), len(rest))
+		fns = rest
+	}
 	est := size * CostPerLine
 	logf("%d functions (%d left out); estimated cost $%.2f", len(fns), len(meta.Skipped), est)
 	m, err := openModel(opt.Model, opt.Asker)
@@ -249,6 +275,20 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			logf("on the earlier tree %s: keeping %d functions of other files", parent[:12], len(build.Funcs))
 		}
 	}
+	if fromTree != nil {
+		if build.Parent == "" {
+			build.Parent = fromTree.Commit
+		}
+		if len(carried) > 0 {
+			kept = true
+			parentModels = append(parentModels, fromTree.Meta.Wrote()...)
+		}
+		for i, d := range carried {
+			d.Head.Blob = objs.Hash("blob", []byte(carriedSrc[i]))
+			build.Funcs = append(build.Funcs, d)
+			build.Meta.Functions = append(build.Meta.Functions, store.FnEntry{Name: d.Fn, File: d.File, Status: "new", Changed: d.Head.E - d.Head.S + 1})
+		}
+	}
 	built, copied := 0, 0
 	for _, f := range fns {
 		e := store.FnEntry{Name: f.Name, File: f.File, Status: "new", Changed: f.E - f.S + 1}
@@ -275,7 +315,8 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		}
 		build.Funcs = append(build.Funcs, &levels.Data{File: f.File, Fn: f.Name, Rule3: "fn", Status: "new",
 			Fallbacks: nz(f.Fallbacks), RuleMisses: nz(f.Problems), Base: levels.Empty(),
-			Head:  &levels.Side{Sig: f.Sig, S: f.S, E: f.E, Levels: f.Levels, Code: f.Lines[:min(f.E, len(f.Lines))]},
+			Head: &levels.Side{Sig: f.Sig, S: f.S, E: f.E, Levels: f.Levels, Code: f.Lines[:min(f.E, len(f.Lines))],
+				Blob: objs.Hash("blob", []byte(strings.Join(f.Lines, "\n")))},
 			Added: all, Deleted: []int{}, Hunks: []levels.Hunk{}, H2B: levels.IntMap{}, P2B: levels.IntMap{}, Aligned: []string{}})
 	}
 	build.Meta.Calls, build.Meta.Cached, build.Meta.Cost, build.Meta.CostUnknown = asker.Calls(), b.Cached, asker.Cost(), asker.Unpriced()
@@ -370,6 +411,60 @@ func union(a, b []string) []string {
 		}
 	}
 	return out
+}
+
+// readTree reads the tree build of a revision's commit.
+func readTree(repo *gitx.Repo, rev string) (*store.Build, error) {
+	c, err := repo.RevParse(rev)
+	if err != nil {
+		return nil, err
+	}
+	ref := repo.Ref(TreeRef(c))
+	if ref == "" {
+		return nil, fmt.Errorf("%s has no tree (run init there first)", c[:12])
+	}
+	objs, err := repo.OpenObjects()
+	if err != nil {
+		return nil, err
+	}
+	defer objs.Close()
+	b, err := store.Read(objs, ref)
+	if err != nil {
+		return nil, err
+	}
+	b.Commit = ref
+	return b, nil
+}
+
+// sameCode reports whether a side's function code is the lines s..e of a file.
+func sameCode(sd *levels.Side, lines []string, s, e int) bool {
+	if sd == nil || sd.E-sd.S != e-s || sd.E > len(sd.Code) || e > len(lines) || s < 1 {
+		return false
+	}
+	return strings.Join(sd.Code[sd.S-1:sd.E], "\n") == strings.Join(lines[s-1:e], "\n")
+}
+
+// moved is a copy of a tree function whose unchanged code moved by d lines in the file lines.
+func moved(old *levels.Data, d int, lines []string) *levels.Data {
+	c := *old
+	h := *old.Head
+	h.S, h.E = h.S+d, h.E+d
+	h.Code = lines[:min(h.E, len(lines))]
+	h.Blob = ""
+	h.Levels = map[int][]*levels.Line{}
+	for k, ls := range old.Head.Levels {
+		for _, l := range ls {
+			x := *l
+			x.S, x.E = x.S+d, x.E+d
+			h.Levels[k] = append(h.Levels[k], &x)
+		}
+	}
+	c.Head = &h
+	c.Added = nil
+	for n := h.S; n <= h.E; n++ {
+		c.Added = append(c.Added, n)
+	}
+	return &c
 }
 
 func nz(x []string) []string {

@@ -481,6 +481,19 @@ than a build of the same functions. Most of these problems are steps that the tr
 `init` has no `--dry-run`. When the estimate is over `--max-cost`, it asks; with no terminal to ask in, it stops,
 unless `--yes` is given.
 
+#### Keep a tree current, and use it as the base of PRs
+
+1. Run `git strata init <commit> --from <earlier commit>` to make the tree of a new commit from the tree of an
+   earlier commit. A function whose code did not change keeps its lines, moved to its new line numbers. Only the
+   other functions go to the model. The earlier tree becomes the parent of the new tree.
+2. When the base commit of a `pr` or `build` has a tree, the build reads the base side of each function from the
+   tree. The tree's lines are the earlier lines of the base side (section 7.3): the build keeps each line that passes
+   the rules, and writes the other lines with the full method of section 4.
+3. After the build, the command writes these base sides back into the tree, as a new commit on the tree. It removes
+   the notes (`# …`) that belong to the PR's diff. The next PR on the same base reads the base in the same words,
+   also on a computer with an empty cache.
+4. If the tree moved during the build, the command does not write back. `--fresh` does not read the tree.
+
 ### 8.6 Use the JSON output in a tool
 
 1. Add `--output json` to the command, for example `git strata show <number> --output json > build.json`.

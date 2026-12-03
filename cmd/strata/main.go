@@ -64,7 +64,8 @@ build and pr options:
 
 init options: --model, --jobs (chunks at once, default 4), --max-lines, --max-cost (default 5), --max-calls, --yes, --tests,
   --prompts and -q as above; --chunk-lines n (code lines per batched call, default 400); --path p (only files
-  under p; repeat for more)
+  under p; repeat for more); --from rev (start from rev's tree: functions whose code is unchanged are kept, not
+  built). A PR build whose base commit has a tree reads its base sides from it, and writes them back upgraded
 `
 
 type multi []string
@@ -247,6 +248,7 @@ func main() {
 		fs.BoolVar(&o.Yes, "yes", false, "")
 		fs.BoolVar(&o.Tests, "tests", false, "")
 		fs.StringVar(&o.Prompts, "prompts", "", "")
+		fs.StringVar(&o.From, "from", "", "")
 		paths := &multi{}
 		fs.Var(paths, "path", "")
 		quiet := fs.Bool("q", false, "")

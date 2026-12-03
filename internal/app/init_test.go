@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/prehistoriq/strata/internal/gitx"
+	"github.com/prehistoriq/strata/internal/levels"
 )
 
 // treeModel answers init's batched prompts: a phrase per slot id, and one line per function for a rewrite.
@@ -123,5 +124,74 @@ func TestInitPathsMergeAndLeftOut(t *testing.T) {
 		if len(d.Head.Levels[1]) == 0 || len(d.Head.Levels[3]) == 0 {
 			t.Errorf("%s has empty levels", d.Fn)
 		}
+	}
+}
+
+// init --from carries an earlier tree to a new commit: a function whose code is unchanged keeps its node (moved to its
+// new lines), only changed functions go to the model, and the new tree's parent is the earlier tree.
+func TestInitFromEarlierTree(t *testing.T) {
+	r := treeRepo(t)
+	c1, _ := r.RevParse("HEAD")
+	t1, err := Init(r, c1, InitOptions{Asker: &treeModel{}, Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// f moves down two lines (unchanged code), g changes
+	x := "const VERSION = 2\n\nexport function f(n) {\n  const a = n * 2\n  const b = a + 1\n  if (b > 3) {\n    return b\n  }\n  return a\n}\n"
+	os.WriteFile(filepath.Join(r.Dir, "a/x.ts"), []byte(x), 0o644)
+	os.WriteFile(filepath.Join(r.Dir, "b/y.ts"), []byte("export function g(s) {\n  const t = s.trim().toLowerCase()\n  return t.length\n}\n"), 0o644)
+	for _, a := range [][]string{{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "two"}} {
+		cmd := exec.Command("git", a...)
+		cmd.Dir = r.Dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", a, err, out)
+		}
+	}
+	m := &treeModel{}
+	var log []string
+	t2, err := Init(r, "HEAD", InitOptions{Asker: m, Yes: true, From: c1, Log: func(s string) { log = append(log, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t2.Parent != t1.Commit {
+		t.Errorf("parent %q, want the earlier tree %q", t2.Parent, t1.Commit)
+	}
+	fn := map[string]*levels.Data{}
+	for _, d := range t2.Funcs {
+		fn[d.Fn] = d
+	}
+	old := map[string]*levels.Data{}
+	for _, d := range t1.Funcs {
+		old[d.Fn] = d
+	}
+	if fn["f"] == nil || fn["g"] == nil {
+		t.Fatalf("functions %v", fn)
+	}
+	f1, f2 := old["f"].Head, fn["f"].Head
+	if f2.S != f1.S+2 || f2.E != f1.E+2 {
+		t.Errorf("f is at %d-%d, want %d-%d", f2.S, f2.E, f1.S+2, f1.E+2)
+	}
+	for k := 1; k <= 3; k++ {
+		if len(f1.Levels[k]) != len(f2.Levels[k]) {
+			t.Fatalf("level %d of f: %d lines, was %d", k, len(f2.Levels[k]), len(f1.Levels[k]))
+		}
+		for i, l := range f2.Levels[k] {
+			o := f1.Levels[k][i]
+			if l.Text != o.Text || l.S != o.S+2 || l.E != o.E+2 {
+				t.Errorf("level %d line %d of f: %q %d-%d, was %q %d-%d", k, i, l.Text, l.S, l.E, o.Text, o.S, o.E)
+			}
+		}
+	}
+	if strings.Join(f2.Code[f2.S-1:f2.E], "\n") != strings.Join(strings.Split(x, "\n")[2:10], "\n") {
+		t.Errorf("f's code is not the new file's lines")
+	}
+	// only g went to the model: its chunk's prompts, none for f
+	for _, l := range log {
+		if strings.Contains(l, "a/x.ts") {
+			t.Errorf("f was built again: %s", l)
+		}
+	}
+	if !strings.Contains(strings.Join(log, "\n"), "from the tree of "+c1[:12]+": 1 functions kept") {
+		t.Errorf("log:\n%s", strings.Join(log, "\n"))
 	}
 }
