@@ -89,6 +89,9 @@ func TestFetchTakesTheNearestTreeAndThePRBuilds(t *testing.T) {
 	if len(logged) != 1 || !strings.Contains(logged[0], "git strata sync "+c[2]) {
 		t.Fatalf("fetch of an ancestor's tree logged %q", logged)
 	}
+	if out, _ := b.Run("for-each-ref", stageNS); out != "" {
+		t.Fatalf("fetch left staged refs: %s", out)
+	}
 	// the user's FETCH_HEAD is not strata's to write
 	if _, err := os.Stat(filepath.Join(b.Dir, ".git", "FETCH_HEAD")); err == nil {
 		t.Fatal("fetch wrote FETCH_HEAD")
@@ -251,5 +254,27 @@ func TestFetchIgnoresTheRemotesFetchConfig(t *testing.T) {
 	}
 	if states(ms)[tree] != "kept" || b.Ref(tree) != t1 {
 		t.Fatalf("the remote's fetch config moved the local write-back: %v (b has %s, built %s)", ms, b.Ref(tree), t1)
+	}
+}
+
+// A push of more refs than one git push sends goes out in batches, and every ref is reported.
+func TestPushSendsInBatches(t *testing.T) {
+	defer func(n int) { pushBatch = n }(pushBatch)
+	pushBatch = 2
+	_, a, b, c := shareSetup(t)
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		build(t, a, prNS+"github/o/r/"+n, "", "pr "+n)
+	}
+	ms, err := Push(a, "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.State != "pushed" {
+			t.Fatalf("batched push: %+v", ms)
+		}
+	}
+	if ms, _ = Fetch(b, "origin", c[2], quiet); len(ms) != 5 {
+		t.Fatalf("the remote has %d of the 5 PR builds: %v", len(ms), ms)
 	}
 }

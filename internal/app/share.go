@@ -20,6 +20,9 @@ const (
 	stageNS = "refs/strata-fetch/" // where fetch puts a remote's refs while it compares them with the local ones
 )
 
+// pushBatch is how many refs one git push sends: their refspecs must fit on a command line (a tree's is 115 bytes).
+var pushBatch = 2000
+
 // Moved is what fetch or push did to one ref.
 type Moved struct {
 	Ref   string
@@ -37,7 +40,8 @@ func remoteRefs(repo *gitx.Repo, remote string) (map[string]string, error) {
 	}
 	refs := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-		if id, ref, ok := strings.Cut(l, "\t"); ok {
+		// a ref to a tag object also lists its peeled "^{}" line, which is no ref to fetch
+		if id, ref, ok := strings.Cut(l, "\t"); ok && !strings.HasSuffix(ref, "^{}") {
 			refs[ref] = id
 		}
 	}
@@ -173,9 +177,12 @@ func Push(repo *gitx.Repo, remote string) ([]Moved, error) {
 		}
 		moved = append(moved, m)
 	}
-	if len(send) > 0 {
+	// git push has no --stdin: send the refs in batches that fit on a command line
+	for len(send) > 0 {
+		batch := send[:min(pushBatch, len(send))]
+		send = send[len(batch):]
 		args := []string{"push", "--porcelain", "--no-verify", remote}
-		for _, m := range send {
+		for _, m := range batch {
 			args = append(args, m.Ref+":"+m.Ref)
 		}
 		// git push exits 1 when it refused a ref; its porcelain lines on stdout say which
@@ -196,7 +203,7 @@ func Push(repo *gitx.Repo, remote string) ([]Moved, error) {
 		if runErr != nil && len(flags) == 0 {
 			return moved, fmt.Errorf("git push: %v: %s", runErr, strings.TrimSpace(stderr.String()))
 		}
-		for _, m := range send {
+		for _, m := range batch {
 			f := flags[m.Ref]
 			switch {
 			case f == "":
