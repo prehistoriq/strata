@@ -123,7 +123,7 @@ func Fetch(repo *gitx.Repo, remote, rev string, logf func(string, ...any)) ([]Mo
 		case isAncestor(repo, theirs, mine):
 			m.State, m.To, m.Why = "kept", mine, "built here after "+remote+"'s; push it"
 		default:
-			m.State, m.Why = "replaced", "another build of it reached "+remote+" first; the one built here is dropped"
+			m.State, m.Why = "replaced", "another build of it reached "+remote+" first; the one built here, "+mine+", is dropped"
 		}
 		if m.To != mine {
 			if err := repo.SetRefFrom(ref, m.To, mine); err != nil {

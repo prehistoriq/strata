@@ -136,8 +136,13 @@ func TestTheFirstPushWins(t *testing.T) {
 	if s := states(ms); s[tree] != "skipped" || !strings.Contains(ms[0].Why, "fetch") {
 		t.Fatalf("b: %+v", ms)
 	}
-	if ms, _ := Fetch(b, "origin", c[2], quiet); states(ms)[tree] != "replaced" || b.Ref(tree) != ta {
+	ms, _ = Fetch(b, "origin", c[2], quiet)
+	if states(ms)[tree] != "replaced" || b.Ref(tree) != ta {
 		t.Fatalf("b kept its own: %v (b has %s, a pushed %s, b built %s)", ms, b.Ref(tree), ta, tb)
+	}
+	// the dropped build has no reflog, so its id must reach the user to stay recoverable
+	if !strings.Contains(ms[0].Why, tb) {
+		t.Fatalf("replaced does not name the dropped build %s: %+v", tb, ms[0])
 	}
 	// and a build on top of the winner goes through
 	build(t, b, tree, ta, "write-back")
