@@ -606,3 +606,39 @@ func TestInitFromTreeWithoutBlobs(t *testing.T) {
 		t.Errorf("an old tree was not carried forward (%d calls):\n%s", m.tree.calls+m.build.calls, log)
 	}
 }
+
+// --fn on a tree of some folders keeps the tree to those folders.
+func TestInitFnKeepsPaths(t *testing.T) {
+	r := treeRepo(t)
+	if _, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Paths: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"f", "g"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Funcs) != 1 || b.Funcs[0].Fn != "f" || strings.Join(b.Meta.Paths, ",") != "a" {
+		t.Errorf("functions %d, paths %v", len(b.Funcs), b.Meta.Paths)
+	}
+}
+
+// The head of a build with another --rule3 is not taken into the tree: the tree's lines follow one rule.
+func TestInitFromSkipsOtherRuleHeads(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &both{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(r.Dir, "b/y.ts"), []byte("export function g(s) {\n  const t = s.trim()\n  return t.length + 2\n}\n"), 0o644)
+	head := commitAll(t, r.Dir, "g")
+	if _, err := Build(r, c0, head, nil, Options{Asker: &both{}, NoUpper: true, Rule3: "hunk"}); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	if _, err := Init(r, head, InitOptions{Asker: &both{}, Yes: true, From: c0, Log: func(s string) { lines = append(lines, s) }}); err != nil {
+		t.Fatal(err)
+	}
+	if log := strings.Join(lines, "\n"); !strings.Contains(log, "0 from builds of changes") {
+		t.Errorf("a --rule3 hunk head was taken:\n%s", log)
+	}
+}

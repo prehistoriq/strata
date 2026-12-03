@@ -623,7 +623,7 @@ func upgradeTree(repo *gitx.Repo, objs *gitx.Objects, base, treeAt string, tree 
 	}
 	// in one step, so a tree that another build moved meanwhile is left alone
 	if err := repo.SetRefFrom(TreeRef(base), commit, treeAt); err != nil {
-		return fmt.Errorf("it moved during the build")
+		return fmt.Errorf("it moved during the build, or git refused the update: %w", err)
 	}
 	logf("the tree of %s now has %d base sides built in full: %s", base[:12], len(up), commit[:12])
 	return nil

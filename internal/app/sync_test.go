@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"github.com/prehistoriq/strata/internal/gitx"
 	"os"
 	"os/exec"
@@ -73,5 +74,21 @@ func TestSyncShallow(t *testing.T) {
 	_, err := Sync(&gitx.Repo{Dir: dir}, "HEAD", InitOptions{Asker: m, Yes: true})
 	if err == nil || !strings.Contains(err.Error(), "shallow") || m.calls != 0 {
 		t.Errorf("sync in a shallow clone: %v (%d calls)", err, m.calls)
+	}
+}
+
+// sync --path: the folders of a first tree; later syncs keep them (and do not refuse the flag).
+func TestSyncPathTwice(t *testing.T) {
+	r := treeRepo(t)
+	for i := 0; i < 2; i++ {
+		b, err := Sync(r, "HEAD", InitOptions{Asker: &both{}, Yes: true, Paths: []string{"a"}})
+		if err != nil {
+			t.Fatalf("sync %d: %v", i+1, err)
+		}
+		if strings.Join(b.Meta.Paths, ",") != "a" {
+			t.Errorf("sync %d: paths %v", i+1, b.Meta.Paths)
+		}
+		os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte(fmt.Sprintf("a { %d }\n", i)), 0o644)
+		commitAll(t, r.Dir, "css")
 	}
 }

@@ -114,6 +114,14 @@ func TestPRBaseFromTree(t *testing.T) {
 	if now := r.Ref(TreeRef(base)); now != tree2 {
 		t.Errorf("a rebuild with the same base moved the tree\n%s", log.String())
 	}
+	// a build with another --rule3 does not write its base sides into the tree
+	log.Reset()
+	if _, err := Build(r, base, head1, nil, Options{Asker: f, Log: &log, NoUpper: true, Rule3: "hunk"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), "prompts or --rule3 differ") || r.Ref(TreeRef(base)) != tree2 {
+		t.Errorf("a --rule3 hunk build wrote to the tree\n%s", log.String())
+	}
 
 	// PR 2, on the same base, with no cached answers (another machine, say): the same base, word for word
 	t.Setenv("STRATA_CACHE", filepath.Join(dir, "cache2"))

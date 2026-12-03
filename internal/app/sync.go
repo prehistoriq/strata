@@ -43,6 +43,10 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	} else {
 		logf("the newest earlier tree is at %s", from[:12])
 	}
+	if from != "" && len(opt.Paths) > 0 {
+		logf("--path is for a first tree; the tree keeps the folders of the earlier one")
+		opt.Paths = nil
+	}
 	opt.From = from
 	return Init(repo, head, opt)
 }

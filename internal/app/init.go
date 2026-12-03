@@ -114,8 +114,14 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			return nil, err
 		}
 		opt.Paths = fromTree.Meta.Paths
-	case len(opt.Fns) > 0 && repo.Ref(TreeRef(head)) == "":
-		return nil, fmt.Errorf("%s has no tree: run init there first; --fn then rebuilds the named functions", head[:12])
+	case len(opt.Fns) > 0:
+		t, err := readTree(repo, head)
+		if err != nil {
+			return nil, fmt.Errorf("%s has no tree: run init there first; --fn then rebuilds the named functions", head[:12])
+		}
+		if len(opt.Paths) == 0 {
+			opt.Paths = t.Meta.Paths // --fn does not widen a tree of some folders
+		}
 	}
 	P, err := prompts.Load(opt.Prompts)
 	if err != nil {
@@ -196,7 +202,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			earlier[d.File+"\x00"+d.Fn] = d
 		}
 		// a merge: a changed function is the head of the build of the change (a PR or a pair) with the same code
-		heads, err := buildHeads(repo)
+		heads, err := buildHeads(repo, P.Hash)
 		if err != nil {
 			return nil, err
 		}
@@ -592,7 +598,7 @@ type builtHead struct {
 
 // buildHeads is the head sides of the newest builds of every PR and pair, by file and function: a merged commit's
 // changed functions are among them.
-func buildHeads(repo *gitx.Repo) (map[string][]builtHead, error) {
+func buildHeads(repo *gitx.Repo, prompts string) (map[string][]builtHead, error) {
 	out, err := repo.Run("for-each-ref", "--format=%(objectname)", "refs/strata/pr/", "refs/strata/pair/")
 	if err != nil {
 		return nil, err
@@ -610,8 +616,8 @@ func buildHeads(repo *gitx.Repo) (map[string][]builtHead, error) {
 		}
 		seen[c] = true
 		b, err := store.Read(objs, c)
-		if err != nil {
-			continue
+		if err != nil || b.Meta.Prompts != prompts || b.Meta.Rule3 != "fn" {
+			continue // the tree's lines follow one set of prompts and one rule (as the write-back in Build)
 		}
 		for _, d := range b.Funcs {
 			if d.Head != nil && d.Status != "deleted" && len(d.Head.Levels[3]) > 0 {

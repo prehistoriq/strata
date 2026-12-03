@@ -513,7 +513,8 @@ tree among its ancestors, `sync` stops instead of building the whole tree.
 4. If the tree moved during the build, the command does not write back. `--fresh` does not read the tree.
 5. Because PR builds write to `refs/strata/tree/<base>`, two computers that build PRs on the same base make two
    different trees, and a push of the second one is refused (not a fast-forward). Let one computer own the trees
-   (for example, CI that runs `sync` and builds the PRs), or push with `+refs/strata/tree/*` to keep the last one.
+   (for example, CI that runs `sync` and builds the PRs). A forced push (`+refs/strata/tree/*`) keeps the pusher's
+   trees, not the newest ones: fetch the remote's trees with a forced fetch first.
 
 ### 8.6 Use the JSON output in a tool
 
