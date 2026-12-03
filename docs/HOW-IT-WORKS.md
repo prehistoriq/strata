@@ -469,7 +469,7 @@ for a first picture of a whole codebase; use `pr` or `build` for a change.
    Read it with `git strata show tree:<rev>`: `<rev>` is resolved to a commit when you read, so after a branch
    moves, name the commit that was built. The tree has levels 1 to 3 only. A second `init` of the same commit with
    other `--path` folders adds to the tree: the earlier build is its parent, and its functions in other files stay.
-   `--fn <name>` rebuilds only the functions of that name in the same way; the other functions stay.
+   On a commit that has a tree, `--fn <name>` rebuilds only the functions of that name; the other functions stay.
 
 The build stops starting new chunks when the cost reaches `--max-cost`, or when it has sent
 `--max-calls` prompts to the model. `--max-cost` does not stop it if you answered yes to the question about the cost.
@@ -490,7 +490,9 @@ unless `--yes` is given.
 Run `git strata sync` after each merge to the main branch, by hand or in CI. It finds the newest ancestor of
 `HEAD` (or of `sync <rev>`) that has a tree, and runs `init --from` that commit (step 1). When the commit has a
 tree, it does nothing. When no ancestor has a tree, it builds a full tree, as `init` does. It takes the options of
-`init`, except `--from` and `--fn`.
+`init`, except `--from` and `--fn`; `--path` applies only to a first tree, and later trees keep its folders. In CI,
+fetch enough history to reach a commit with a tree, and fetch `refs/strata/*` first: in a shallow clone with no
+tree among its ancestors, `sync` stops instead of building the whole tree.
 
 1. Run `git strata init <commit> --from <earlier commit>` to make the tree of a new commit from the tree of an
    earlier commit. A function whose code did not change keeps its lines, moved to its new line numbers. A function
@@ -501,7 +503,7 @@ tree, it does nothing. When no ancestor has a tree, it builds a full tree, as `i
    change stay, and only the lines above the changed code are written again. When a PR build has a head that is
    close to the code, the build also keeps that head's lines where they still cover the same code. Only a function
    with no node and no build (a new function that no PR build made) is built by the tree method. The earlier tree
-   becomes the parent of the new tree.
+   becomes the parent of the new tree, and the new tree covers the same folders (`--path` and `--fn` are refused).
 2. When the base commit of a `pr` or `build` has a tree, the build reads the base side of each function from the
    tree. The tree's lines are the earlier lines of the base side (section 7.3): the build keeps each line that passes
    the rules, and writes the other lines with the full method of section 4.

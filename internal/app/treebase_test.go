@@ -107,6 +107,13 @@ func TestPRBaseFromTree(t *testing.T) {
 		}
 	}
 	_ = b1
+	// a rebuild of PR 1 that reads the same base writes no new tree commit
+	if _, err := Build(r, base, head1, &store.PRRef{Host: "github.com", Owner: "o", Repo: "r", Number: 1}, Options{Asker: f, Log: &log, NoUpper: true}); err != nil {
+		t.Fatal(err)
+	}
+	if now := r.Ref(TreeRef(base)); now != tree2 {
+		t.Errorf("a rebuild with the same base moved the tree\n%s", log.String())
+	}
 
 	// PR 2, on the same base, with no cached answers (another machine, say): the same base, word for word
 	t.Setenv("STRATA_CACHE", filepath.Join(dir, "cache2"))

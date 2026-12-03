@@ -440,12 +440,9 @@ func nearPRHead(t *testing.T, above string) {
 
 func TestInitFns(t *testing.T) {
 	r := treeRepo(t)
-	b, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"g"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(b.Funcs) != 1 || b.Funcs[0].Fn != "g" {
-		t.Fatalf("functions %d", len(b.Funcs))
+	// --fn on a commit with no tree would store a tree of a few functions that looks complete
+	if _, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Fns: []string{"g"}}); err == nil || !strings.Contains(err.Error(), "run init") {
+		t.Fatalf("--fn with no tree: %v", err)
 	}
 }
 
@@ -531,5 +528,81 @@ func TestClosestHead(t *testing.T) {
 	near := side("function f() {", "  a()", "  c()", "}")
 	if h := closestHead([]builtHead{side("function g() {", "  x()", "}"), near}, f); h == nil || h.d != near.d {
 		t.Error("the near head was not chosen")
+	}
+}
+
+// commitAll commits every change in the work tree.
+func commitAll(t *testing.T, dir, msg string) string {
+	t.Helper()
+	for _, a := range [][]string{{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", msg}, {"rev-parse", "HEAD"}} {
+		cmd := exec.Command("git", a...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", a, err, out)
+		}
+		if a[0] == "rev-parse" {
+			return strings.TrimSpace(string(out))
+		}
+	}
+	return ""
+}
+
+// --from keeps the earlier tree's folders: a tree of a/ stays a tree of a/; an explicit --path with --from is refused,
+// as the functions outside it would be dropped.
+func TestInitFromKeepsPaths(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true, Paths: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(r.Dir, "b/y.ts"), []byte("export function g(s) {\n  return s.length\n}\n"), 0o644)
+	commitAll(t, r.Dir, "g")
+	if _, err := Init(r, "HEAD", InitOptions{Asker: &both{}, Yes: true, From: c0, Paths: []string{"b"}}); err == nil {
+		t.Error("--path with --from was accepted")
+	}
+	m := &both{}
+	b, err := Init(r, "HEAD", InitOptions{Asker: m, Yes: true, From: c0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Funcs) != 1 || b.Funcs[0].Fn != "f" || strings.Join(b.Meta.Paths, ",") != "a" || m.tree.calls != 0 {
+		t.Errorf("functions %d, paths %v, calls %d", len(b.Funcs), b.Meta.Paths, m.tree.calls)
+	}
+}
+
+// A tree written before trees recorded their file's blob still carries forward: the code is read from git.
+func TestInitFromTreeWithoutBlobs(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	t0, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, err := r.OpenObjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range t0.Funcs {
+		d.Head.Blob = ""
+	}
+	t0.Parent = ""
+	old, err := store.Write(objs, t0)
+	objs.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetRef(TreeRef(c0), old); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte("a {}\n"), 0o644)
+	commitAll(t, r.Dir, "css")
+	m := &both{}
+	var lines []string
+	if _, err := Init(r, "HEAD", InitOptions{Asker: m, Yes: true, From: c0, Log: func(s string) { lines = append(lines, s) }}); err != nil {
+		t.Fatal(err)
+	}
+	if log := strings.Join(lines, "\n"); !strings.Contains(log, "2 functions kept") || m.tree.calls+m.build.calls != 0 {
+		t.Errorf("an old tree was not carried forward (%d calls):\n%s", m.tree.calls+m.build.calls, log)
 	}
 }

@@ -36,6 +36,9 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		return nil, err
 	}
 	if from == "" {
+		if sh, _ := repo.Run("rev-parse", "--is-shallow-repository"); strings.TrimSpace(sh) == "true" {
+			return nil, fmt.Errorf("no ancestor of %s has a tree, and this is a shallow clone: its trees may be in the history it cut off (fetch more history, or run init --from <commit with a tree>)", head[:12])
+		}
 		logf("no earlier tree among the ancestors of %s; building one in full", head[:12])
 	} else {
 		logf("the newest earlier tree is at %s", from[:12])

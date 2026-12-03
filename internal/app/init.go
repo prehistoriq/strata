@@ -103,6 +103,20 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	if err != nil {
 		return nil, err
 	}
+	var fromTree *store.Build // init --from: the earlier tree
+	switch {
+	case opt.From != "" && len(opt.Fns) > 0:
+		return nil, fmt.Errorf("--fn cannot be used with --from: the other functions would not be carried forward")
+	case opt.From != "" && len(opt.Paths) > 0:
+		return nil, fmt.Errorf("--path cannot be used with --from: the new tree covers the folders of the earlier one")
+	case opt.From != "":
+		if fromTree, err = readTree(repo, opt.From); err != nil {
+			return nil, err
+		}
+		opt.Paths = fromTree.Meta.Paths
+	case len(opt.Fns) > 0 && repo.Ref(TreeRef(head)) == "":
+		return nil, fmt.Errorf("%s has no tree: run init there first; --fn then rebuilds the named functions", head[:12])
+	}
 	P, err := prompts.Load(opt.Prompts)
 	if err != nil {
 		return nil, err
@@ -117,7 +131,6 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	var fns []*baseline.Fn
 	var other []string
 	seen := map[string]bool{} // the files this build covers
-	size := 0.0
 	attrs := generatedAttrs(repo, head, out)
 	for _, path := range strings.Split(strings.TrimSpace(out), "\n") {
 		if path == "" || !under(path, opt.Paths) || strings.Contains(path, "node_modules/") {
@@ -166,9 +179,6 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 				continue
 			}
 			fns = append(fns, &baseline.Fn{File: path, Name: f.Fn.Name, Sig: f.Sig, S: f.Fn.S, E: f.Fn.E, Slots: f.Slots, Lex: langs.For(path).Lexicon(), Lines: lines})
-			// the estimate counts long lines as several (minified or generated code is long, not tall)
-			chars := len(strings.Join(lines[max(f.Fn.S-1, 0):min(f.Fn.E, len(lines))], "\n"))
-			size += max(float64(n), float64(chars)/40)
 		}
 	}
 	meta.Unsupported = lineCounts(repo, head, other)
@@ -180,14 +190,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	var carriedSrc []string                                                  // each carried function's file, for its blob
 	var headModels []string                                                  // the models of the builds whose heads were taken
 	changeCalls, changeCached, changeCost, changeUnknown := 0, 0, 0.0, false // the build of changed functions (init --from)
-	var fromTree *store.Build
-	if opt.From != "" {
-		if len(opt.Fns) > 0 {
-			return nil, fmt.Errorf("--fn cannot be used with --from: the other functions would not be carried forward")
-		}
-		if fromTree, err = readTree(repo, opt.From); err != nil {
-			return nil, err
-		}
+	if fromTree != nil {
 		earlier := map[string]*levels.Data{}
 		for _, d := range fromTree.Funcs {
 			earlier[d.File+"\x00"+d.Fn] = d
@@ -215,7 +218,6 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			if d != nil {
 				carried = append(carried, moved(d, f.S-d.Head.S, f.Lines))
 				carriedSrc = append(carriedSrc, strings.Join(f.Lines, "\n"))
-				size -= float64(f.E - f.S + 1)
 				continue
 			}
 			rest = append(rest, f)
@@ -266,12 +268,17 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 				n := treeNode(f.File, f.Name, d, "head")
 				carried = append(carried, moved(n, f.S-n.Head.S, f.Lines))
 				carriedSrc = append(carriedSrc, strings.Join(f.Lines, "\n"))
-				size -= float64(f.E - f.S + 1)
 				asChanges++
 			}
 		}
 		logf("from the tree of %s: %d functions kept, %d from builds of changes, %d built as changes, %d to build", fromTree.Meta.Head[:12], len(carried)-fromBuilds-asChanges, fromBuilds, asChanges, len(fresh))
 		fns = fresh
+	}
+	size := 0.0
+	for _, f := range fns {
+		// the estimate counts long lines as several (minified or generated code is long, not tall)
+		chars := len(strings.Join(f.Lines[max(f.S-1, 0):min(f.E, len(f.Lines))], "\n"))
+		size += max(float64(f.E-f.S+1), float64(chars)/40)
 	}
 	est := size * CostPerLine
 	logf("%d functions (%d left out); estimated cost $%.2f", len(fns), len(meta.Skipped), est)
@@ -298,13 +305,8 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			if err := asker.Fatal(); err != nil {
 				return "an error that every call gets"
 			}
-			switch { // the build of changed functions counts too
-			case maxCost > 0 && changeCost+asker.Cost() >= maxCost:
-				return fmt.Sprintf("--max-cost $%.2f", maxCost)
-			case opt.MaxCalls > 0 && changeCalls+asker.Calls() >= opt.MaxCalls:
-				return fmt.Sprintf("--max-calls %d", opt.MaxCalls)
-			}
-			return ""
+			// the build of changed functions (init --from) counts too
+			return limitReached(changeCost+asker.Cost(), changeCalls+asker.Calls(), maxCost, opt.MaxCalls)
 		}}
 	b.Build(fns)
 	if err := asker.Fatal(); err != nil {
@@ -522,6 +524,20 @@ func readTree(repo *gitx.Repo, rev string) (*store.Build, error) {
 		return nil, err
 	}
 	b.Commit = ref
+	// a tree written before trees recorded their file's blob: read the code from git
+	files := map[string][]string{}
+	for _, d := range b.Funcs {
+		if h := d.Head; h != nil && len(h.Code) == 0 {
+			if files[d.File] == nil {
+				src, err := repo.Show(b.Meta.Head, d.File)
+				if err != nil {
+					continue
+				}
+				files[d.File] = strings.Split(src, "\n")
+			}
+			h.Code = files[d.File][:min(h.E, len(files[d.File]))]
+		}
+	}
 	return b, nil
 }
 

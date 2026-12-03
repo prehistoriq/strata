@@ -142,10 +142,15 @@ var openModel = func(spec string, a model.Asker) (model.Model, error) {
 
 // overLimit is the limit the calls have reached, "" when none.
 func overLimit(s *model.Session, maxCost float64, maxCalls int) string {
+	return limitReached(s.Cost(), s.Calls(), maxCost, maxCalls)
+}
+
+// limitReached is the limit that cost and calls have reached, "" when none.
+func limitReached(cost float64, calls int, maxCost float64, maxCalls int) string {
 	switch {
-	case maxCost > 0 && s.Cost() >= maxCost:
+	case maxCost > 0 && cost >= maxCost:
 		return fmt.Sprintf("--max-cost $%.2f", maxCost)
-	case maxCalls > 0 && s.Calls() >= maxCalls:
+	case maxCalls > 0 && calls >= maxCalls:
 		return fmt.Sprintf("--max-calls %d", maxCalls)
 	}
 	return ""
@@ -548,7 +553,11 @@ func Build(repo *gitx.Repo, base, head string, prRef *store.PRRef, opt Options) 
 		}
 	}
 	opt.logf("built %d functions (%d left out): %d model calls, %d cached answers, %s; build %s", len(build.Funcs), len(build.Meta.Skipped), build.Meta.Calls, build.Meta.Cached, build.Meta.Spent(), commit[:12])
-	if tree != nil {
+	switch {
+	case tree == nil:
+	case build.Meta.Prompts != tree.Meta.Prompts || build.Meta.Rule3 != tree.Meta.Rule3:
+		opt.logf("the tree was not updated: this build's prompts or --rule3 differ from the tree's")
+	default:
 		if err := upgradeTree(repo, objs, base, treeAt, tree, results, build.Meta.Wrote(), opt.logf); err != nil {
 			opt.logf("the tree was not updated: %v", err)
 		}
@@ -587,6 +596,11 @@ func upgradeTree(repo *gitx.Repo, objs *gitx.Objects, base, treeAt string, tree 
 		}
 		up[baseKey(r.t)] = treeNode(file, r.t.Name, r.d, "base")
 	}
+	for _, d := range tree.Funcs { // a base side the same as the tree's node changes nothing
+		if u := up[d.File+"\x00"+d.Fn]; u != nil && sameLevels(u.Head, d.Head) {
+			delete(up, d.File+"\x00"+d.Fn)
+		}
+	}
 	if len(up) == 0 {
 		return nil
 	}
@@ -613,6 +627,25 @@ func upgradeTree(repo *gitx.Repo, objs *gitx.Objects, base, treeAt string, tree 
 	}
 	logf("the tree of %s now has %d base sides built in full: %s", base[:12], len(up), commit[:12])
 	return nil
+}
+
+// sameLevels tells whether two sides have the same lines at every level (place, indent and text).
+func sameLevels(a, b *levels.Side) bool {
+	if a == nil || b == nil || len(a.Levels) != len(b.Levels) {
+		return false
+	}
+	for k, ls := range a.Levels {
+		if len(ls) != len(b.Levels[k]) {
+			return false
+		}
+		for i, l := range ls {
+			o := b.Levels[k][i]
+			if l.S != o.S || l.E != o.E || l.Indent != o.Indent || l.Text != o.Text {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // treeNode is one side of a build's function as a tree function: new, with that side as its head.

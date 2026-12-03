@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/prehistoriq/strata/internal/gitx"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,5 +52,26 @@ func TestSync(t *testing.T) {
 	}
 	if r.Ref(TreeRef(c2)) == "" {
 		t.Fatal("no tree at HEAD")
+	}
+}
+
+// In a shallow clone the ancestors with a tree may be cut off: sync says so, and does not build the whole tree.
+func TestSyncShallow(t *testing.T) {
+	r := treeRepo(t)
+	if _, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(r.Dir, "a/s.css"), []byte("a {}\n"), 0o644)
+	commitAll(t, r.Dir, "css")
+	dir := filepath.Join(t.TempDir(), "clone")
+	for _, a := range [][]string{{"clone", "-q", "--depth", "1", "file://" + r.Dir, dir}, {"-C", dir, "fetch", "-q", "origin", "refs/strata/*:refs/strata/*"}} {
+		if out, err := exec.Command("git", a...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", a, err, out)
+		}
+	}
+	m := &treeModel{}
+	_, err := Sync(&gitx.Repo{Dir: dir}, "HEAD", InitOptions{Asker: m, Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "shallow") || m.calls != 0 {
+		t.Errorf("sync in a shallow clone: %v (%d calls)", err, m.calls)
 	}
 }
