@@ -110,7 +110,7 @@ func Fetch(repo *gitx.Repo, remote, rev string, logf func(string, ...any)) ([]Mo
 			repo.Run("update-ref", "-d", stageNS+strings.TrimPrefix(ref, "refs/"))
 		}
 	}()
-	if _, err := repo.Run(append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote}, specs...)...); err != nil {
+	if _, err := repo.Run(append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", remote}, specs...)...); err != nil {
 		return nil, err
 	}
 	moved := []Moved{}

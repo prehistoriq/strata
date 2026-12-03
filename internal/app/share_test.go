@@ -232,3 +232,24 @@ func TestFetchSortsThePRBuildsWithNoTree(t *testing.T) {
 		t.Fatalf("want 5 PR builds, got %v", ms)
 	}
 }
+
+// A remote whose fetch config maps refs/strata/* (the old way to share builds) does not let git move the local refs
+// behind fetch's back: a write-back here is still kept.
+func TestFetchIgnoresTheRemotesFetchConfig(t *testing.T) {
+	_, a, b, c := shareSetup(t)
+	tree := TreeRef(c[2])
+	t0 := build(t, a, tree, "", "tree")
+	Push(a, "origin")
+	Fetch(b, "origin", c[2], quiet)
+	if _, err := b.Run("config", "--add", "remote.origin.fetch", "+refs/strata/*:refs/strata/*"); err != nil {
+		t.Fatal(err)
+	}
+	t1 := build(t, b, tree, t0, "write-back")
+	ms, err := Fetch(b, "origin", c[2], quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if states(ms)[tree] != "kept" || b.Ref(tree) != t1 {
+		t.Fatalf("the remote's fetch config moved the local write-back: %v (b has %s, built %s)", ms, b.Ref(tree), t1)
+	}
+}
