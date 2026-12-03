@@ -81,7 +81,7 @@ func Fetch(repo *gitx.Repo, remote, rev string, logf func(string, ...any)) ([]Mo
 	for _, c := range strings.Fields(revs) {
 		if _, ok := refs[TreeRef(c)]; ok {
 			want = append(want, TreeRef(c))
-			if c != head {
+			if c != head && repo.Ref(TreeRef(head)) == "" {
 				// a build on head reads only head's own tree; sync builds it from this one
 				logf("%s has no tree of %s; taking its ancestor %s's (git strata sync %s builds the tree of %s)", remote, head[:12], c[:12], rev, head[:12])
 			}
