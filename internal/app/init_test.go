@@ -738,3 +738,22 @@ func TestInitFromOldTreeTests(t *testing.T) {
 		t.Error("--tests on an old tree dropped the test function")
 	}
 }
+
+// A merge that changes no function (docs, config) reads no PR builds.
+func TestInitFromNoChangeReadsNoBuilds(t *testing.T) {
+	r := treeRepo(t)
+	c0, _ := r.RevParse("HEAD")
+	if _, err := Init(r, c0, InitOptions{Asker: &treeModel{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(r.Dir, "README.md"), []byte("docs\n"), 0o644)
+	commitAll(t, r.Dir, "docs")
+	var lines []string
+	b, err := Init(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, From: c0, Log: func(s string) { lines = append(lines, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "builds of PRs are not read") || b.Meta.Calls != 0 {
+		t.Errorf("a docs-only merge read PR builds or called the model:\n%s", strings.Join(lines, "\n"))
+	}
+}

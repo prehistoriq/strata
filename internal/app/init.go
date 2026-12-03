@@ -221,10 +221,22 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 		for _, d := range fromTree.Funcs {
 			earlier[d.File+"\x00"+d.Fn] = d
 		}
-		// a merge: a changed function is the head of the build of the change (a PR or a pair) with the same code
-		heads, err := buildHeads(repo, P.Hash)
-		if err != nil {
-			return nil, err
+		// a merge: a changed function is the head of the build of the change (a PR or a pair) with the same code;
+		// the builds are read only when some function's code changed (a merge of docs or config reads none)
+		changed := false
+		for _, f := range fns {
+			if d := earlier[f.File+"\x00"+f.Name]; d == nil || !sameCode(d.Head, f.Lines, f.S, f.E) {
+				changed = true
+				break
+			}
+		}
+		heads := map[string][]builtHead{}
+		if changed {
+			if heads, err = buildHeads(repo, P.Hash); err != nil {
+				return nil, err
+			}
+		} else {
+			logf("no function changed since the earlier tree: the builds of PRs are not read")
 		}
 		var rest []*baseline.Fn
 		fromBuilds := 0
