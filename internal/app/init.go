@@ -26,6 +26,7 @@ func TreeRef(head string) string { return "refs/strata/tree/" + head }
 
 // InitOptions are the options of a tree build.
 type InitOptions struct {
+	resume     bool // sync: finish the commit's own unfinished tree, with its folders, --tests and --max-lines
 	Model      string
 	Jobs       int
 	ChunkLines int
@@ -115,15 +116,15 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 			return nil, err
 		}
 		opt.Paths, keptTree = fromTree.Meta.Paths, fromTree
-	case len(opt.Fns) > 0:
+	case len(opt.Fns) > 0 || opt.resume:
 		if repo.Ref(TreeRef(head)) == "" {
 			return nil, fmt.Errorf("%s has no tree: run init there first; --fn then rebuilds the named functions", head[:12])
 		}
 		if keptTree, err = readTree(repo, head); err != nil {
 			return nil, err
 		}
-		if len(opt.Paths) == 0 {
-			opt.Paths = keptTree.Meta.Paths // --fn does not widen a tree of some folders
+		if len(opt.Paths) == 0 || opt.resume {
+			opt.Paths = keptTree.Meta.Paths // --fn and an unfinished sync do not widen a tree of some folders
 		}
 	}
 	P, err := prompts.Load(opt.Prompts)
@@ -270,7 +271,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 				}
 			}
 			// the same --max-cost and --max-calls as the batched build below, which gets what is left
-			cb, err := Build(repo, fromTree.Meta.Head, head, nil, Options{Model: opt.Model, Asker: opt.Asker, Jobs: opt.Jobs, MaxFns: len(asChange),
+			cb, err := Build(repo, fromTree.Meta.Head, head, nil, Options{Model: opt.Model, Asker: opt.Asker, Jobs: opt.Jobs,
 				MaxLines: opt.MaxLines, MaxCost: opt.MaxCost, MaxCalls: opt.MaxCalls, Yes: opt.Yes, Prompts: opt.Prompts, NoUpper: true,
 				Tests: true, Only: only, HeadPrior: hp, Scratch: true, Log: lineWriter(logf)})
 			if err != nil {
@@ -313,7 +314,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	}
 	meta.Model = m.Name()
 	maxCost := opt.MaxCost
-	if opt.MaxCost > 0 && changeCost+est > opt.MaxCost && !opt.Yes {
+	if len(fns) > 0 && opt.MaxCost > 0 && changeCost+est > opt.MaxCost && !opt.Yes {
 		if !confirm(fmt.Sprintf("This may cost about $%.2f more ($%.2f spent so far), over --max-cost $%.2f. Build anyway?", est, changeCost, opt.MaxCost)) {
 			return nil, fmt.Errorf("estimated cost $%.2f is over --max-cost $%.2f (pass --yes, or a higher --max-cost)", changeCost+est, opt.MaxCost)
 		}
@@ -415,7 +416,7 @@ func Init(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 				build.Funcs = append(build.Funcs, d)
 				continue
 			}
-			e.Reason = "not built: the build reached " + f.Over
+			e.Reason = reasonOverLimit + f.Over
 			build.Meta.Skipped = append(build.Meta.Skipped, e)
 			continue
 		}

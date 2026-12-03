@@ -147,3 +147,33 @@ func TestSyncOtherPrompts(t *testing.T) {
 		t.Errorf("sync on a tree of other prompts: %v", err)
 	}
 }
+
+// A first tree stopped by a limit, with no tree before it: the next plain sync finishes it with its own folders and tests.
+func TestSyncFinishesAFirstTree(t *testing.T) {
+	r := treeRepo(t)
+	w := "export function w(n) {\n  const a = n * 3\n  const b = a + 1\n  if (b > 3) {\n    return b\n  }\n  return a\n}\n"
+	os.WriteFile(filepath.Join(r.Dir, "a/w.ts"), []byte(w), 0o644)
+	commitAll(t, r.Dir, "w")
+	t.Setenv("STRATA_CACHE", filepath.Join(t.TempDir(), "cache"))
+	var first []string
+	b, err := Sync(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Paths: []string{"a"}, Tests: true, ChunkLines: 1, Jobs: 1, MaxCalls: 1, Log: func(s string) { first = append(first, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !unfinished(b) {
+		t.Fatalf("the limit left nothing out: %+v\n%s", b.Meta.Skipped, strings.Join(first, "\n"))
+	}
+	var lines []string
+	b, err = Sync(r, "HEAD", InitOptions{Asker: &treeModel{}, Yes: true, Log: func(s string) { lines = append(lines, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b == nil || unfinished(b) || len(b.Meta.Paths) != 1 || b.Meta.Paths[0] != "a" || !b.Meta.Tests {
+		t.Fatalf("the second sync did not finish the tree in its folders:\n%s", strings.Join(lines, "\n"))
+	}
+	for _, d := range b.Funcs {
+		if !strings.HasPrefix(d.File, "a/") {
+			t.Errorf("built outside the tree's folders: %s %s", d.File, d.Fn)
+		}
+	}
+}

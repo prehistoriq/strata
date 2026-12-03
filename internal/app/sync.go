@@ -9,8 +9,9 @@ import (
 )
 
 // Sync brings the tree up to rev: init --from, with the earlier tree found for you as the newest ancestor of rev
-// that has one. A revision that already has a tree is left alone (a nil build, no model calls). With no tree among
-// the ancestors, it builds one in full, as init does.
+// that has one. A revision with a finished tree is left alone (a nil build, no model calls); a tree that --max-cost
+// or --max-calls stopped is built again, the rest of it only. With no tree among the ancestors, it builds one in
+// full, as init does.
 func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	logf := func(f string, a ...any) {
 		if opt.Log != nil {
@@ -27,7 +28,8 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	if err != nil {
 		return nil, err
 	}
-	if repo.Ref(TreeRef(head)) != "" {
+	own := repo.Ref(TreeRef(head)) != ""
+	if own {
 		t, err := readTree(repo, head)
 		if err != nil {
 			return nil, err
@@ -43,12 +45,20 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	if err != nil {
 		return nil, err
 	}
-	if from == "" {
+	switch {
+	case from == "" && own:
+		// a first tree that a limit stopped: finish it in its own folders, with its --tests and --max-lines
+		if len(opt.Paths) > 0 {
+			logf("--path is for a first tree; the unfinished tree keeps its folders")
+		}
+		opt.resume = true
+		return Init(repo, head, opt)
+	case from == "":
 		if sh, _ := repo.Run("rev-parse", "--is-shallow-repository"); strings.TrimSpace(sh) == "true" {
 			return nil, fmt.Errorf("no ancestor of %s has a tree, and this is a shallow clone: its trees may be in the history it cut off (fetch more history, or run init --from <commit with a tree>)", head[:12])
 		}
 		logf("no earlier tree among the ancestors of %s; building one in full", head[:12])
-	} else {
+	default:
 		logf("the newest earlier tree is at %s", from[:12])
 	}
 	if from != "" && len(opt.Paths) > 0 {
@@ -59,10 +69,14 @@ func Sync(repo *gitx.Repo, rev string, opt InitOptions) (*store.Build, error) {
 	return Init(repo, head, opt)
 }
 
+// reasonOverLimit starts the reason of a function a tree left out because a limit stopped its build; sync finds
+// unfinished trees by it, so trees already stored must keep matching
+const reasonOverLimit = "not built: the build reached "
+
 // unfinished tells whether a tree left out functions because a limit stopped its build.
 func unfinished(t *store.Build) bool {
 	for _, e := range t.Meta.Skipped {
-		if strings.HasPrefix(e.Reason, "not built: the build reached") {
+		if strings.HasPrefix(e.Reason, reasonOverLimit) {
 			return true
 		}
 	}
