@@ -661,8 +661,9 @@ func buildHeads(repo *gitx.Repo, prompts string) (map[string][]builtHead, error)
 }
 
 // sameCode reports whether a side's function code is the lines s..e of a file.
+// A side with no code (start 0, as an empty side is) is never the same.
 func sameCode(sd *levels.Side, lines []string, s, e int) bool {
-	if sd == nil || sd.E-sd.S != e-s || sd.E > len(sd.Code) || e > len(lines) || s < 1 {
+	if sd == nil || sd.S < 1 || sd.E-sd.S != e-s || sd.E > len(sd.Code) || e > len(lines) || s < 1 {
 		return false
 	}
 	return strings.Join(sd.Code[sd.S-1:sd.E], "\n") == strings.Join(lines[s-1:e], "\n")

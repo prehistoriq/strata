@@ -757,3 +757,14 @@ func TestInitFromNoChangeReadsNoBuilds(t *testing.T) {
 		t.Errorf("a docs-only merge read PR builds or called the model:\n%s", strings.Join(lines, "\n"))
 	}
 }
+
+// An empty side (start 0, no code) is not the code of a one-line function: it must not slice from -1.
+func TestSameCodeEmptySide(t *testing.T) {
+	lines := []string{"a", "b", "c"}
+	if sameCode(&levels.Side{}, lines, 2, 2) {
+		t.Fatal("an empty side matched a one-line function")
+	}
+	if !sameCode(&levels.Side{S: 2, E: 2, Code: lines}, lines, 2, 2) {
+		t.Fatal("a side with the same line did not match")
+	}
+}
