@@ -13,6 +13,9 @@ import (
 // edited and a reader sees only what the change did. A word may go when the change took it out of the code: the
 // base function has it, and the head code under the group does not (the rule "Other version" would reject it).
 //
+// The mirror holds too: the head text does not name code that did not change and the base text leaves out, which a
+// reader would take for new.
+//
 // "Keep" means in order, as a word diff aligns them, and one word may go: a reworded or reordered line reads as a
 // change of every word, and a line whose code changed may need one of its words to change.
 //
@@ -150,6 +153,22 @@ func LostBaseWords(baseText, headText, oldFn, headUnder string) []string {
 	return js.Uniq(lost)
 }
 
+// GainedWords is the words of 4+ letters of a head text that its base text does not have, though the base code
+// under the base text has them and no changed line does: the head names code that did not change, which the base
+// line left out, so a reader takes it for new.
+func GainedWords(baseText, headText, baseUnder, changedCode string) []string {
+	bt, under, changed := codeWords(Untag(baseText)), codeWords(baseUnder), codeWords(changedCode)
+	var out []string
+	for _, w := range reLongWord.FindAllString(Untag(headText), -1) {
+		lw := strings.ToLower(w)
+		if keepStop[lw] || HasTok(bt, lw) || !HasTok(under, lw) || HasTok(changed, lw) {
+			continue
+		}
+		out = append(out, w)
+	}
+	return js.Uniq(out)
+}
+
 // baseWordProblems checks each changed group of one level that holds a head line the model wrote (mine): the
 // head lines together keep the words of the base lines. The result maps each such head line of a group to the
 // group's problem, so a retry asks for every line that may hold the lost words. It is empty on the base side, and for a function only one version has.
@@ -177,13 +196,40 @@ func (S *side) baseWordProblems(base, head []*Line, mine func(j int) bool) map[i
 			under = append(under, text(S.lines, head[j].S, head[j].E))
 		}
 		lost := LostBaseWords(strings.Join(bt, " / "), strings.Join(ht, " "), S.ctx.OtherText, strings.Join(under, "\n"))
-		if len(lost) == 0 {
+		var bu, changed []string
+		for _, i := range g[0] {
+			bu = append(bu, text(S.base.lines, base[i].S, base[i].E))
+			for n := base[i].S; n <= base[i].E; n++ {
+				if S.base.ctx != nil && S.base.Changed(n) {
+					changed = append(changed, lineAt(S.base.lines, n))
+				}
+			}
+		}
+		for _, j := range g[1] {
+			for n := head[j].S; n <= head[j].E; n++ {
+				if S.Changed(n) {
+					changed = append(changed, lineAt(S.lines, n))
+				}
+			}
+		}
+		gained := GainedWords(strings.Join(bt, " / "), strings.Join(ht, " "), strings.Join(bu, "\n"), strings.Join(changed, "\n"))
+		if len(lost) == 0 && len(gained) == 0 {
 			continue
 		}
 		if len(lost) > 4 {
 			lost = lost[:4]
 		}
-		msg := fmt.Sprintf(`drops or moves %s of the base version ("%s"); keep the base words in their order and change only what the code change needs, so the two read as one line edited`, quoteAll(lost), js.Short(strings.Join(bt, " / "), 60))
+		if len(gained) > 4 {
+			gained = gained[:4]
+		}
+		var parts []string
+		if len(lost) > 0 {
+			parts = append(parts, fmt.Sprintf("drops or moves %s of the base version", quoteAll(lost)))
+		}
+		if len(gained) > 0 {
+			parts = append(parts, fmt.Sprintf("names %s, which did not change and the base version leaves out, so a reader takes it for new", quoteAll(gained)))
+		}
+		msg := fmt.Sprintf(`%s ("%s"); keep the base words in their order and change only what the code change needs, so the two read as one line edited`, strings.Join(parts, ", and "), js.Short(strings.Join(bt, " / "), 60))
 		for _, j := range mineJ {
 			out[j] = msg
 		}

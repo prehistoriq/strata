@@ -154,3 +154,14 @@ func TestBaseWordsRetryFailureKeepsHonestPhrase(t *testing.T) {
 		t.Errorf("head kept %q, want the honest phrase", got)
 	}
 }
+
+// A head line that names unchanged code its base line left out reads as if that code were new (emailOf, PR 291).
+func TestGainedWords(t *testing.T) {
+	code := "return {\n  to,\n  subject: notifySubject(line),\n  html,\n  text,\n  headers: mailHeaders(offUrl),\n}"
+	changed := "  subject: notifySubject(line),\n  subject: `[${first.repo.owner}/${first.repo.name}] ${notifySubject(line)}`,"
+	got := GainedWords("return to, notifySubject(line), html, text", "return to, subject, html, text, mailHeaders(offUrl)", code, changed)
+	eq(t, got, []string{"mailHeaders", "offUrl"})
+	if got := GainedWords("return to, notifySubject(line), html, text", "return to, subject with owner/repo prefix, html, text", code, changed); len(got) != 0 {
+		t.Errorf("the changed line's words and the base words are not gained: %v", got)
+	}
+}

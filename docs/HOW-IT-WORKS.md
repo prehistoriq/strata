@@ -337,7 +337,7 @@ Each rule checks one line against the code under it.
 | Written operators | write `??` only if the code has `??` | `cursor ?? start` when the code uses `!== undefined` |
 | Other version | not show a value that only the other version has | `cursor undefined` on the new side |
 | Earlier words | keep the words of the earlier line, when it rewrites a frozen line | a store step that disappears |
-| Base words | in a changed group, keep the base line's words in their order, except words the change took out of the code; one word may go. Soft: asked in the first two answers only, after every other rule passes | `message mentioning discordId` becomes `mention of discordId` |
+| Base words | in a changed group, keep the base line's words in their order, except words the change took out of the code; one word may go. Nor name code that did not change and the base line leaves out (it would read as new). Soft: asked in the first two answers only, after every other rule passes | `message mentioning discordId` becomes `mention of discordId` |
 
 The rules check text with patterns and token lists. They do not check meaning.
 
