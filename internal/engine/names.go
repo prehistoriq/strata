@@ -50,7 +50,13 @@ func (n *Names) Has(x string) bool { return n != nil && n.m[x] }
 // CodeNames is the identifiers in code (comments and strings removed), 3+ characters, no keywords.
 func CodeNames(x *lang.Lexicon, t string) *Names {
 	var out []string
-	for _, w := range reIdent.FindAllString(x.Strip(t), -1) {
+	code := x.Strip(t)
+	if x.Interp != nil && strings.Contains(t, "${") {
+		for _, m := range x.Interp.FindAllStringSubmatch(x.LineComments(t), -1) {
+			code += "\n" + x.Strip(m[1]) // the code inside a template string is code
+		}
+	}
+	for _, w := range reIdent.FindAllString(code, -1) {
 		if js.Len(w) > 2 && !x.Keywords[w] {
 			out = append(out, w)
 		}

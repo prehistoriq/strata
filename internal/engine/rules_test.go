@@ -276,3 +276,14 @@ func TestAlignWording(t *testing.T) {
 	eq(t, h[0].Text, "start task, advance cursor % ROTATION, TASKS.add")
 	_ = diff.Same
 }
+
+// The code inside a template string is code: a name added there is a change a line over it must show.
+func TestTemplateNames(t *testing.T) {
+	base := "    subject: notifySubject(line),"
+	head := "    subject: `[${first.repo.owner}/${first.repo.name}] ${notifySubject(line)}`,"
+	ctx := &Ctx{Lex: ts.Lexicon, Tag: "head", Changed: map[int]bool{1: true}, OtherNames: CodeNames(ts.Lexicon, base), OtherLits: names()}
+	eq(t, ChangedTokens(ctx, []string{head}, 1, 1), []string{"first", "repo", "owner", "name"})
+	if CodeNames(ts.Lexicon, "const s = `${a} // ${bcd}` // ${efg}").Has("efg") {
+		t.Errorf("a comment's text is no code")
+	}
+}

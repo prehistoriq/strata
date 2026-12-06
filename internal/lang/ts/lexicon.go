@@ -30,6 +30,7 @@ var Lexicon = &lang.Lexicon{
 	ContStart: regexp.MustCompile(`^\s*[?:.)\]}&|+]`),
 	KeyColon:  true,
 	Quotes:    "\"'",
+	Interp:    regexp.MustCompile(`\$\{([^{}\x60]*)\}`),
 	TopReturn: regexp.MustCompile(`^\s*(return|if)\b`),
 	DropCode:  func(text, _ string) string { return reNewClass.ReplaceAllString(text, "") },
 
