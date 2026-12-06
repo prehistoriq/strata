@@ -176,6 +176,10 @@ phrase. Thus unchanged code reads the same in both versions. For a run of statem
 difference in comments, in layout or in the comma after the last argument is not a difference in code.
 A condition or a loop head is compared as text; only the amount of white space does not count.
 
+For a head slot whose code changed, the builder shows the model the phrase of the base slot over the same code. The
+model keeps its words and changes only what the code change needs (rule "Base words", section 5). A reader then sees
+one line edited, not a new line.
+
 The builder also cuts the two versions alike (`internal/engine/align.go`). A line that only one version has reads as a
 change, so a difference in the cut must come from a difference in the code:
 
@@ -202,7 +206,9 @@ change, so a difference in the cut must come from a difference in the code:
 5. The builder takes the indentation of each new line from the lower lines. It does not use the model's indentation.
 
 For head, the builder first copies each base line that covers unchanged lower lines. The model writes only the
-other lines. It starts from the words of the base lines.
+other lines. For each group of lower lines it writes, the builder shows the base lines over the same code, or says
+that the code is new. The model keeps the words of the base lines and changes only what the code change needs (rule
+"Base words", section 5).
 
 If the lower level has three lines or fewer, the builder does not ask the model. Each lower line becomes one line of
 the level.
@@ -326,6 +332,7 @@ Each rule checks one line against the code under it.
 | Written operators | write `??` only if the code has `??` | `cursor ?? start` when the code uses `!== undefined` |
 | Other version | not show a value that only the other version has | `cursor undefined` on the new side |
 | Earlier words | keep the words of the earlier line, when it rewrites a frozen line | a store step that disappears |
+| Base words | in a changed group, keep the base line's words in their order, except words the change took out of the code; one word may go. Soft: asked in the first two answers only, after every other rule passes | `message mentioning discordId` becomes `mention of discordId` |
 
 The rules check text with patterns and token lists. They do not check meaning.
 

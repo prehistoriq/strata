@@ -51,6 +51,8 @@ type side struct {
 	ctx    *Ctx
 	edges  map[int]bool // the lines a change of either version starts at, or ends right before
 	opened map[int]bool // the lines of functions that the other version opens
+	base   *side        // head only: the base side, whose lines the head keeps the words of (basewords.go)
+	toBase map[int]int  // head only: a head code line's base line, unchanged (h2b) or paired (p2b)
 }
 
 // Changed reports a line whose code changed: a comment or a blank line is no code.
@@ -155,6 +157,14 @@ func (r *run) phraseSlots(S *side, slots, baseSlots []*lang.Slot) error {
 		}
 	}
 	slotKey := func(sl *lang.Slot) string { return r.sideKey(S, "phrase", sl.Kind, js.Norm(sl.Code), sl.Exit) }
+	if baseSlots != nil {
+		// a head phrase is asked to keep the base phrase's words: its answer depends on the base, and an answer
+		// from before that rule does not hold it
+		bt := S.baseTexts(asLevel(baseSlots), asLevel(slots))
+		slotKey = func(sl *lang.Slot) string {
+			return r.sideKey(S, "phrase", sl.Kind, js.Norm(sl.Code), sl.Exit, BaseWordsKey, bt[slotIndex(slots, sl)])
+		}
+	}
 	for _, sl := range slots {
 		if sl.Text != "" || sl.HasPhrase {
 			continue
@@ -213,6 +223,16 @@ func (r *run) askPhrases(S *side, todo, baseSlots []*lang.Slot) error {
 		}
 		ref = "\nThe base version of this function was written like this (reuse its wording where the code does the same thing):\n" + strings.Join(b, "\n") + "\n"
 	}
+	var bLines []*Line
+	at := map[*lang.Slot]int{}
+	var bt map[int]string
+	if baseSlots != nil {
+		bLines = asLevel(baseSlots)
+		bt = S.baseTexts(bLines, asLevel(S.ctx.Slots))
+		for j, sl := range S.ctx.Slots {
+			at[sl] = j
+		}
+	}
 	var body []string
 	for _, sl := range todo {
 		head := sl.ID + " (" + sl.Kind
@@ -222,6 +242,10 @@ func (r *run) askPhrases(S *side, todo, baseSlots []*lang.Slot) error {
 		head += ") — write " + P.Kinds[sl.Kind]
 		if sl.Prior != "" {
 			head += ` (an earlier version said "` + Untag(sl.Prior) + `": keep every step and name it says, change only what the rules need)`
+		} else if j, ok := at[sl]; ok {
+			if t := bt[j]; t != "" {
+				head += ` (the base version said "` + t + `": keep its words, change only what the code change needs)`
+			}
 		}
 		var code []string
 		for _, l := range strings.Split(sl.Code, "\n") {
@@ -232,9 +256,16 @@ func (r *run) askPhrases(S *side, todo, baseSlots []*lang.Slot) error {
 	intro := strings.NewReplacer("{FILE}", S.file, "{NAME}", r.name).Replace(P.Phrases)
 	prompt := P.Style + "\n\n" + intro + "\n" + ref + "\nSlots:\n" + strings.Join(body, "\n\n") + "\n\nAnswer with only a JSON object mapping slot id to phrase."
 	q := prompt
+	honestPhrase := map[*lang.Slot]string{} // the last phrase of a slot that broke no rule but base words
+	softOnly := false                       // the last answer broke only base words: it can stand as it is
 	for attempt := 0; attempt < 3; attempt++ {
 		ans, err := r.ask(q)
 		if err != nil {
+			if softOnly {
+				// the retry was only for wording: an honest answer is not lost to a failed call
+				r.log("%s phrases: asking again for base words failed (%v); keeping the honest phrases", S.tag, err)
+				return nil
+			}
 			return err
 		}
 		got := map[string]any{}
@@ -255,10 +286,22 @@ func (r *run) askPhrases(S *side, todo, baseSlots []*lang.Slot) error {
 			p  []string
 		}
 		var whys []why
+		softOnly = true
+		mine := map[*lang.Slot]bool{}
+		for _, sl := range todo {
+			mine[sl] = true
+		}
+		baseLost := map[*lang.Slot]string{}
+		if baseSlots != nil && attempt < baseTries {
+			for j, p := range S.baseWordProblems(bLines, asLevel(S.ctx.Slots), func(j int) bool { return mine[S.ctx.Slots[j]] && S.ctx.Slots[j].HasPhrase }) {
+				baseLost[S.ctx.Slots[j]] = p
+			}
+		}
 		for _, sl := range todo {
 			var p []string
 			if !sl.HasPhrase || sl.Phrase == "" {
 				p = append(p, "missing")
+				softOnly = false
 			} else {
 				if js.Len(sl.Phrase) > 55 {
 					p = append(p, "over 45 characters")
@@ -278,6 +321,15 @@ func (r *run) askPhrases(S *side, todo, baseSlots []*lang.Slot) error {
 						p = append(p, fmt.Sprintf("drops %s from the earlier version; keep them", quoteAll(lost)))
 					}
 				}
+				if len(p) == 0 {
+					honestPhrase[sl] = sl.Phrase
+				} else {
+					softOnly = false
+				}
+				if len(p) == 0 && baseLost[sl] != "" {
+					p = append(p, baseLost[sl])
+					r.log("%s %s: base words: %s", S.tag, sl.ID, baseLost[sl])
+				}
 			}
 			if len(p) > 0 {
 				whys = append(whys, why{sl, p})
@@ -295,12 +347,25 @@ func (r *run) askPhrases(S *side, todo, baseSlots []*lang.Slot) error {
 		r.log("%s phrases: %d broke the rules, asking again", S.tag, len(whys))
 		q = prompt + "\n\nThese phrases broke the rules. Rewrite only these:\n" + strings.Join(again, "\n") + "\nAnswer with a JSON object for just these ids."
 	}
+	// a slot whose last phrase broke a hard rule keeps its earlier phrase that broke none
+	var misses []string
+	for _, m := range r.lastProblems {
+		restored := false
+		for sl, p := range honestPhrase {
+			if strings.HasPrefix(m, S.tag+" "+sl.ID+": ") {
+				sl.Phrase, restored = p, true
+			}
+		}
+		if !restored {
+			misses = append(misses, m)
+		}
+	}
 	for _, sl := range todo {
 		if !sl.HasPhrase {
 			sl.Phrase, sl.HasPhrase = "…", true
 		}
 	}
-	r.ruleMisses = append(r.ruleMisses, r.lastProblems...)
+	r.ruleMisses = append(r.ruleMisses, misses...)
 	return nil
 }
 
@@ -527,6 +592,9 @@ func (r *run) rewrite(S *side, lower []*Line, target int, label string, ref *bas
 	if ref != nil {
 		refKey = "[" + pairsJSON(ref.lower, false) + "," + pairsJSON(ref.upper, true) + "]"
 	}
+	if ref != nil {
+		refKey += BaseWordsKey
+	}
 	key := r.sideKey(S, "rewrite", label, strconv.Itoa(target), strconv.Itoa(maxLen), pairsJSON(lower, false), refKey)
 	tokenOk := func(ls []*Line) bool {
 		for _, l := range ls {
@@ -718,7 +786,15 @@ func (r *run) rewriteGaps(S *side, lower []*Line, target int, label string, ref 
 					u = append(u, "  "+indent(x.Indent)+x.Text)
 				}
 			}
-			gapNote += "\nThe base version wrote the changed part like this; start from its wording and change only what changed:\n" + strings.Join(u, "\n") + "\n"
+			// each gap with the base lines over its code, so the model edits the right line; with no gap over base
+			// code (all of it is new), no base line is shown, so the model keeps no removed line's words
+			per, found := S.baseForGaps(ref.upper, lower, gaps)
+			if found {
+				u = per
+			}
+			if found || S.toBase == nil {
+				gapNote += "\nThe base version wrote the changed part like this; keep its words and change only what the code change needs, so each changed line reads as the base line edited:\n" + strings.Join(u, "\n") + "\n"
+			}
 		}
 	}
 	priorNote := ""
@@ -768,10 +844,16 @@ func (r *run) rewriteGaps(S *side, lower []*Line, target int, label string, ref 
 	}
 	var best []*Line
 	var bestProblems []string
+	bestHonest := false // best breaks no rule but the soft one, base words
 	// up to 5 tries: an answer that is not a JSON array is asked again as is; a broken one gets the problems listed
 	for attempt := 0; attempt < 5; attempt++ {
 		ans, err := r.ask(prompt)
 		if err != nil {
+			if bestHonest {
+				// the retry was only for wording: an honest answer is not lost to a failed call
+				r.log("%s %s: asking again for base words failed (%v); keeping the honest answer", S.tag, label, err)
+				return finish(best), nil
+			}
 			return nil, err
 		}
 		v, _ := FirstJSON(ans, '[', ']')
@@ -822,6 +904,25 @@ func (r *run) rewriteGaps(S *side, lower []*Line, target int, label string, ref 
 				}
 			}
 		}
+		// base words, soft: reported with the other problems, so one answer can fix both
+		var soft []string
+		structured := isArr && len(Check(lines, lower)) == 0 && len(LineRules(lines, lower, maxLen)) == 0
+		if structured && ref != nil && attempt < baseTries {
+			var ranged []*Line
+			for _, l := range lines {
+				ranged = append(ranged, withRange(l, lower))
+			}
+			ps := S.baseWordProblems(ref.upper, ranged, func(j int) bool { return !ranged[j].Fixed && !ranged[j].Frozen })
+			for k := range lines {
+				if p, ok := ps[k]; ok {
+					soft = append(soft, fmt.Sprintf(`line %d ("%s") %s`, k, js.Short(lines[k].Text, 40), p))
+					r.log("%s %s: base words: line %d %s", S.tag, label, k, p)
+				}
+			}
+		}
+		hard := problems
+		honest := len(hard) == 0
+		problems = append(append([]string{}, hard...), soft...)
 		if len(problems) == 0 {
 			return finish(lines), nil
 		}
@@ -830,11 +931,15 @@ func (r *run) rewriteGaps(S *side, lower []*Line, target int, label string, ref 
 			top = top[:3]
 		}
 		r.log("%s %s: attempt %d rejected: %s", S.tag, label, attempt+1, strings.Join(top, "; "))
-		// the best answer so far: right structure, only names missing (the name guarantee repairs those later)
-		if isArr && len(Check(lines, lower)) == 0 && len(LineRules(lines, lower, maxLen)) == 0 {
-			best, bestProblems = lines, problems
+		// the best answer so far: right structure, only names missing (the name guarantee repairs those later); one
+		// that breaks only the soft rule is never traded for one that breaks a hard rule
+		if structured && (best == nil || honest || !bestHonest) {
+			best, bestProblems, bestHonest = lines, hard, honest
 		}
 		if attempt >= 2 && best != nil {
+			if bestHonest {
+				return finish(best), nil
+			}
 			for _, p := range bestProblems {
 				r.ruleMisses = append(r.ruleMisses, fmt.Sprintf("%s %s: %s", S.tag, label, p))
 			}

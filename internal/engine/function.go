@@ -66,6 +66,14 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 	BS.ctx = &Ctx{Lex: lex, Tag: "base", Changed: m.Deleted, OtherNames: CodeNames(lex, hT), OtherLits: LiteralsOf(lex, hT), FnNames: CodeNames(lex, bT), FileNames: RawNames(strings.Join(BS.lines, "\n")), OtherText: hT, HunkOther: Rule3Other(lex, b.Rule3, m.Hunks, textOf, "base", rng), Spans: spans.Base, OtherSpans: spans.Head}
 
 	bSlots, hSlots, p2b := alikeSkeletons(in.Base, in.Head, bfn, hfn, BS, H, m)
+	H.base, H.toBase = BS, map[int]int{}
+	for n := hfn.S; n <= hfn.E; n++ {
+		if x, ok := m.HeadToBase[n]; ok && x != 0 {
+			H.toBase[n] = x
+		} else if x, ok := p2b[n]; ok {
+			H.toBase[n] = x
+		}
+	}
 	if err := r.phraseSlots(BS, bSlots, nil); err != nil {
 		return nil, err
 	}
