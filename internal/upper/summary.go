@@ -733,6 +733,7 @@ type sumCheck struct {
 	sources string
 	file    FileFunc
 	srcIDs  map[string]bool // the authors' sources (S1, S2, …); nil when unknown
+	textFns []string        // functions whose only change may be a comment (F3): they need a Functions line too
 	fnNames string          // the built functions' names as level 1 shows them (Store.save), one per line
 	code    string          // the diff's code lines (+, - and context), without git's headers (hashes, modes, @@)
 	nums    map[string]bool // the numbers that stand alone in the code lines and the sources
@@ -1071,6 +1072,12 @@ func (c *sumCheck) fnProblems(text string) []sumProblem {
 			order = append(order, f)
 		}
 	}
+	for _, f := range c.textFns {
+		if !need[f] {
+			need[f] = true
+			order = append(order, f)
+		}
+	}
 	have := map[string]bool{}
 	for _, l := range ParseSummary(text).Fns {
 		if !need[l.Fn] && !c.isFn(l.Fn) {
@@ -1333,6 +1340,17 @@ func (b *Builder) BuildSummary(funcs []*levels.Data, title, patch string, source
 	chk.srcIDs = map[string]bool{}
 	for _, s := range sources {
 		chk.srcIDs[s.ID] = true
+	}
+	// a function with an added comment or a changed doc comment needs a line, even when its code did not change
+	built := map[string]bool{}
+	for _, bl := range blocks {
+		built[bl.id] = !slices.Contains(noLevels, bl.id)
+	}
+	for i, d := range funcs {
+		F := "F" + strconv.Itoa(i+1)
+		if built[F] && slices.ContainsFunc(sources, func(s Source) bool { return s.Fn == d.File+"\x00"+d.Fn }) {
+			chk.textFns = append(chk.textFns, F)
+		}
 	}
 	text, ok := b.askText("summary", prompt, &out.Stats)
 	if !ok {

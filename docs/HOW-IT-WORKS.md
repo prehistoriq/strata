@@ -288,7 +288,8 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    - no sentence reads broken once its citations are removed: a citation is not used as a word ("as the authors
      warn in [S2].", "as [S2] says");
    - each changed, new, removed and below entry is cited;
-   - each function with such an entry has a line under Functions, no line names a function that does not exist,
+   - each function with such an entry, or with an added comment or changed doc comment among the sources, has
+     a line under Functions; no line names a function that does not exist,
      and a line that gives a reason ("because", "so that", "to avoid", …) cites the source that states it;
    - the answer has its shape: an "In short:" sentence, at least one theme section under a heading, and no fenced
      code block (these three are its shape problems).

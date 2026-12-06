@@ -943,3 +943,21 @@ func TestFunctionLines(t *testing.T) {
 		t.Errorf("text:\n%s", w.String())
 	}
 }
+
+// A function whose only change is a comment has no changed entry, but its comment is a source: it needs a line.
+func TestCommentOnlyFunctionLine(t *testing.T) {
+	d := fixture()
+	d.Base = d.Head // the level-1 lines and the code read the same
+	d.Added, d.Deleted, d.Hunks, d.P2B, d.H2B = nil, nil, nil, nil, levels.IntMap{1: 1, 2: 2, 3: 3, 4: 4}
+	if bl, _ := summaryBlocks([]*levels.Data{d}); len(bl[0].changed) != 0 {
+		t.Fatalf("changed: %v", bl[0].changed)
+	}
+	ans := "In short: A comment explains the limit. [S1]\n\n## The limit is explained\n\nA comment now says why the limit is low. [S1]\n"
+	b := builder(t, nil)
+	b.Model = &sumAnswers{list: []string{ans, ans}}
+	src := []Source{{ID: "S1", Name: "comment added in f", Text: "keep it low for the API", Fn: d.File + "\x00" + d.Fn}}
+	s := b.BuildSummary([]*levels.Data{d}, "", "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,2 @@\n+// keep it low for the API\n", src)
+	if got := strings.Join(s.Summary.Problems, " "); !strings.Contains(got, `no line under "## Functions": F1`) {
+		t.Errorf("problems: %s", got)
+	}
+}
