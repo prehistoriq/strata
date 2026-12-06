@@ -10,4 +10,4 @@ Below is pseudocode of function {NAME} ({FILE}), one numbered line each. Rewrite
 - In changed code, keep the operator on a name: "!x" or "not x", "x if defined" for x !== undefined, "a ?? b" (never "or" for ??).
 - Describe only this version of the code. Never compare with another version: no "without", "no longer", "instead", "now", "new", "was".
 - In "name = ...", name must be a name the covered code assigns.
-- Never hide a return: every "return" below stays visible at this level.
+- Never hide a return or a throw: every "return" and "throw" below stays visible at this level.

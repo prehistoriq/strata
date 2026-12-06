@@ -564,7 +564,11 @@ func FixedFromBase(lower []*Line, baseLower, baseUpper []*Line) []Fixed {
 
 var reReturnWord = regexp.MustCompile(`\breturn\b`)
 
-// LineRules is the rules for one rewritten level: short lines, one step each, and every return stays visible.
+// reThrowWord is a throw in pseudocode (raise, panic in other languages): the other way out of a function.
+var reThrowWord = regexp.MustCompile(`(?i)\b(?:throw|throws|rethrow|rethrows|raise|raises|panic|panics)\b`)
+
+// LineRules is the rules for one rewritten level: short lines, one step each, and every return and throw stays
+// visible.
 func LineRules(lines []*Line, lower []*Line, maxLen int) []string {
 	var problems []string
 	for k, l := range lines {
@@ -585,6 +589,11 @@ func LineRules(lines []*Line, lower []*Line, maxLen int) []string {
 		for i := max(l.From, 0); i <= l.To && i < len(lower); i++ {
 			if reReturnWord.MatchString(lower[i].Text) && !reReturnWord.MatchString(t) {
 				problems = append(problems, fmt.Sprintf(`line %d hides "%s" (lower line %d); a return must stay visible: keep it as its own line or say "return" in the text`, k, lower[i].Text, i))
+			}
+			// a throw is how it fails: a line over one that drops it reads as if the error went on
+			if reThrowWord.MatchString(lower[i].Text) && !reThrowWord.MatchString(t) {
+				w := strings.ToLower(reThrowWord.FindString(lower[i].Text))
+				problems = append(problems, fmt.Sprintf(`line %d hides "%s" (lower line %d); a %s must stay visible: keep it as its own line or say "%s" in the text`, k, lower[i].Text, i, w, w))
 			}
 		}
 	}

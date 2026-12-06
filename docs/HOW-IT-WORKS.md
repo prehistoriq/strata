@@ -222,7 +222,7 @@ The builder checks the structure first:
 
 1. Each lower line is covered once, in order.
 2. A line that covers a block header covers the whole block, or only the header.
-3. Each `return` of the lower level stays visible.
+3. Each `return` and each throw (`throw`, `raise`, `panic`) of the lower level stays visible.
 4. A line is not too long, and it has only one step.
 
 Then the builder checks the text of each line with the rules (section 5).

@@ -237,6 +237,14 @@ func TestRewriteChecks(t *testing.T) {
 	eq(t, LineRules([]*Line{f}, lower, 60), []string(nil))
 }
 
+// A throw is kept like a return (askGitHub, PR 298: "refused.set(key) if deniedByGitHub(e)" lost the rethrow).
+func TestThrowStaysVisible(t *testing.T) {
+	lower := []*Line{{From: 0, To: 0, Text: "throw e unless deniedByGitHub(e)"}, {From: 1, To: 1, Text: "refused.set(key, KNOWN_FOR_MS)"}}
+	R := func(a, b int, t string) *Line { return &Line{From: a, To: b, Text: t} }
+	match(t, LineRules([]*Line{R(0, 1, "refused.set(key, KNOWN_FOR_MS) if deniedByGitHub(e)")}, lower, 60), `a throw must stay visible`)
+	eq(t, LineRules([]*Line{R(0, 1, "rethrow unless deniedByGitHub(e), else mark refused")}, lower, 60), []string(nil))
+}
+
 func TestFixedFromBase(t *testing.T) {
 	bl := []*Line{L(0, "setup"), L(0, "check key"), L(0, "for x in xs:"), L(1, "a"), L(1, "b")}
 	bu := []*Line{{From: 0, To: 1, Text: "setup, check key"}, {From: 2, To: 4, Text: "for x: a, b"}}
