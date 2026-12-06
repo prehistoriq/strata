@@ -40,6 +40,20 @@ func WriteSummary(w io.Writer, d *Data, what string) {
 			prev = l.Kind
 		}
 	}
+	if len(s.Fns) > 0 {
+		names := map[string]string{}
+		for _, f := range d.Fns {
+			names[f.ID] = f.Fn + " (" + f.File + ")"
+		}
+		fmt.Fprintf(w, "\n## Functions\n\n")
+		for _, l := range s.Fns {
+			name := names[l.Fn]
+			if name == "" {
+				name = l.Fn
+			}
+			fmt.Fprintf(w, "- %s: %s\n", name, l.Text)
+		}
+	}
 	// what the summary could not read: diffs over the size limit, and functions without levels (their diff was read)
 	// what the summary did not read, and what its checks took out: one line, so the summary reads as the PR's text,
 	// not the tool's; the names and problems are in -o json (upper.summary)

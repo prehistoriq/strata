@@ -261,10 +261,12 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    the same, but the code under it changed), regrouped (the same code, split into lines differently) or
    unchanged. In the JSON, a citation of `F3#2` is `{ fn: "F3", entry: 1 }`: entry indexes count from 0.
 2. One model call gets these entries, the diff of the change and the authors' words (PR title and body, commit
-   messages, changed doc comments). The diff holds the files' raw bytes: a `textconv` filter (git-crypt, say) does
+   messages, changed doc comments, comments added inside a function). The diff holds the files' raw bytes: a `textconv` filter (git-crypt, say) does
    not run, so its plain text never reaches the model. Lock files are left out of the diff. A change with no built function (only SQL
    or config, say) gets a summary from its diff alone. The model writes an "In short" sentence, 2 to 6 themes with
-   Before/Now lines, review points and other changes. Each sentence ends with its citations: `[F3#2]`,
+   Before/Now lines, review points, other changes and a Functions section: one line per function with a changed,
+   new, removed or below entry, saying what changed in it, and why only when the authors' words say so
+   (`summary.fns`, each line with its function's id in `fn`). Each sentence ends with its citations: `[F3#2]`,
    `[path:12-30]` (lines 12 to 30 of the file at the head commit), `[path]` (the whole file) or `[S2]` (the
    source with id `S2` in `intent.sources`).
 3. The whole prompt has a budget of 400,000 bytes. When level 1 and the authors' words alone are too long,
@@ -286,6 +288,8 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    - no sentence reads broken once its citations are removed: a citation is not used as a word ("as the authors
      warn in [S2].", "as [S2] says");
    - each changed, new, removed and below entry is cited;
+   - each function with such an entry has a line under Functions, no line names a function that does not exist,
+     and a line that gives a reason ("because", "so that", "to avoid", …) cites the source that states it;
    - the answer has its shape: an "In short:" sentence, at least one theme section under a heading, and no fenced
      code block (these three are its shape problems).
 
@@ -301,7 +305,7 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    are `summary.problems`: those of the text that is kept, then each dropped sentence. A theme left without lines
    is not shown. The text view only counts them, in its last line (step 5).
 5. The text view shows "In short", then the themes with their Before/Now lines, the review points and the other
-   changes, without the citations. When the summary left something out, one last line says what, in counts
+   changes, then each function's line under its name and file, without the citations. When the summary left something out, one last line says what, in counts
    (`(not shown: 1 file over the size limit, 1 lock file, 2 unchecked claims removed; see -o json)`); the names
    and the problems are in the JSON (`upper.summary`).
 6. The build is kept without a summary when:

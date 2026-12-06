@@ -204,7 +204,7 @@ func (a *sumAnswers) Ask(string) (string, float64, error) {
 func TestBuildSummaryRetry(t *testing.T) {
 	a := &sumAnswers{list: []string{
 		"In short: The limit changes. [F1#1]\n\n## The default limit is higher\n\nNow: `o.limit ?? 20` is used. [F9#1]\n",
-		"In short: The limit changes. [F1#1]\n\n## The default limit is higher\n\nBefore: the limit was `o.limit || 10`. [F1#1]\nNow: it is `o.limit ?? 20`. [F1#1][a.ts:2]\n",
+		"In short: The limit changes. [F1#1]\n\n## The default limit is higher\n\nBefore: the limit was `o.limit || 10`. [F1#1]\nNow: it is `o.limit ?? 20`. [F1#1][a.ts:2]\n\n## Functions\n\n- F1: The default limit goes from 10 to 20. [F1#1]\n",
 	}}
 	b := builder(t, nil)
 	b.Model = a
@@ -694,7 +694,7 @@ func TestMethodNamesAndSQLComments(t *testing.T) {
 	d := fixture()
 	d.Fn = "Store.save"
 	patch := "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2 +2 @@\n-  const limit = o.limit || 10\n+  const limit = o.limit ?? 20\n"
-	ans := "In short: `Store.save` now takes a higher limit. [F1#1]\n\n## The default limit is higher\n\nNow: `Store.save` uses `o.limit ?? 20`. [F1#1]\n"
+	ans := "In short: `Store.save` now takes a higher limit. [F1#1]\n\n## The default limit is higher\n\nNow: `Store.save` uses `o.limit ?? 20`. [F1#1]\n\n## Functions\n\n- F1: The default limit goes from 10 to 20. [F1#1]\n"
 	b := builder(t, nil)
 	b.Model = &sumAnswers{list: []string{ans}}
 	s := b.BuildSummary([]*levels.Data{d}, "", patch, nil)
@@ -910,5 +910,36 @@ func TestWholeFileCitation(t *testing.T) {
 		if cs := citesOf(prose); len(cs) != 0 {
 			t.Errorf("prose read as a citation: %s", prose)
 		}
+	}
+}
+
+// The Functions section holds one line per changed function: what changed, and a reason only with its source.
+func TestFunctionLines(t *testing.T) {
+	ans := sumAnswer + "\n## Functions\n\n- F1: `cartKey` leaves `updated_at` out of the hash. [F1#1-2]\n- **F2** (`keyTest`) — tests the key. [F2#1]\n"
+	s := ParseSummary(ans)
+	if len(s.Fns) != 2 || s.Fns[0].Fn != "F1" || s.Fns[0].Text != "`cartKey` leaves `updated_at` out of the hash." || s.Fns[1].Fn != "F2" || s.Fns[1].Text != "tests the key." {
+		t.Fatalf("fns: %+v %+v", s.Fns[0], s.Fns[1])
+	}
+	if len(s.Sections) != 3 || len(s.Sections[2].Lines) != 1 {
+		t.Errorf("the Functions section is no section: %+v", s.Sections)
+	}
+	if md := s.markdown(); !strings.Contains(md, "## Functions\n\n- F1: `cartKey` leaves `updated_at` out of the hash. [F1#1-2]\n") {
+		t.Errorf("markdown:\n%s", md)
+	}
+	c := newSumCheck(map[string]*sumEntry{"F1#1": {code: "cartKey updated_at"}, "F1#2": {code: "x"}, "F2#1": {code: "y"}, "F3#1": {code: "z"}},
+		[]string{"F1#1", "F2#1", "F3#1"}, "+cartKey updated_at\n", "S2 PR body:\nthe queued copy stayed", nil)
+	got := strings.Join(c.problems(ans), "\n")
+	if !strings.Contains(got, `no line under "## Functions": F3`) || strings.Contains(got, "F1,") {
+		t.Errorf("coverage:\n%s", got)
+	}
+	why := "## Functions\n\n- F1: `cartKey` leaves `updated_at` out so that a retry keeps its key. [F1#1]\n- F2: tests the key, because \"the queued copy stayed\". [F2#1][S2]\n- F9: nothing. [F1#1]\n"
+	got = strings.Join(c.problems(why), "\n")
+	if !strings.Contains(got, "F1 gives a reason without the source") || strings.Contains(got, "F2 gives a reason") || !strings.Contains(got, "F9 names no function") {
+		t.Errorf("reasons:\n%s", got)
+	}
+	var w bytes.Buffer
+	WriteSummary(&w, &Data{Summary: s, Fns: []*Fn{{ID: "F1", File: "cart.ts", Fn: "cartKey"}, {ID: "F2", File: "cart.test.ts", Fn: "keyTest"}}}, "o/r#1")
+	if !strings.Contains(w.String(), "## Functions\n\n- cartKey (cart.ts): `cartKey` leaves `updated_at` out of the hash.\n") {
+		t.Errorf("text:\n%s", w.String())
 	}
 }
