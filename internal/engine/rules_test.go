@@ -345,4 +345,13 @@ func TestSameOverSameCode(t *testing.T) {
 	eq(t, h[0].Text, "held = empty map of installationId to pending token")
 	eq(t, h[1].Text, "init doFetch, reader = null")
 	eq(t, h[2].Text, "if had, wait for it:")
+
+	// #291 ForYou: three lines over one code line each say a part of it; none takes another's text
+	b = []*Line{{Text: `"For you"`, S: 133, E: 133}, {Text: "if count > 0:", S: 133, E: 133}}
+	h = []*Line{{Text: `"For you"`, S: 134, E: 134}, {Text: "if count > 0:", S: 134, E: 134}, {Text: "<em> {count}", S: 134, E: 134}}
+	if n := SameOverSameCode([][2][]*Line{{b, h}}, map[int]int{134: 133}, map[int]bool{}); n != 0 {
+		t.Errorf("want no line set, got %d", n)
+	}
+	eq(t, h[1].Text, "if count > 0:")
+	eq(t, h[2].Text, "<em> {count}")
 }

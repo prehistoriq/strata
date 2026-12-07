@@ -658,12 +658,19 @@ func LostWords(prior, text string) []string {
 func SameOverSameCode(lvls [][2][]*Line, h2b map[int]int, added map[int]bool) int {
 	n := 0
 	for _, pair := range lvls {
+		// only a line alone over its code on both sides: several lines over one code line ("For you", if count > 0,
+		// <em> {count}) say different parts of it, and none of them stands for another
 		at := map[[2]int]*Line{}
+		bn, hn := map[[2]int]int{}, map[[2]int]int{}
 		for _, b := range pair[0] {
 			at[[2]int{b.S, b.E}] = b
+			bn[[2]int{b.S, b.E}]++
 		}
 		for _, h := range pair[1] {
-			if h.S < 1 || h.E < h.S {
+			hn[[2]int{h.S, h.E}]++
+		}
+		for _, h := range pair[1] {
+			if h.S < 1 || h.E < h.S || hn[[2]int{h.S, h.E}] > 1 {
 				continue
 			}
 			// every code line under it unchanged and in a row in base: nothing deleted between them either
@@ -672,8 +679,9 @@ func SameOverSameCode(lvls [][2][]*Line, h2b map[int]int, added map[int]bool) in
 			for k := h.S; same && k <= h.E; k++ {
 				same = !added[k] && h2b[k] == s+k-h.S
 			}
-			b := at[[2]int{s, s + h.E - h.S}]
-			if !same || b == nil || b.Text == h.Text {
+			r := [2]int{s, s + h.E - h.S}
+			b := at[r]
+			if !same || b == nil || bn[r] > 1 || b.Text == h.Text {
 				continue
 			}
 			h.Text = b.Text
