@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/prehistoriq/strata/internal/diff"
+	"github.com/prehistoriq/strata/internal/js"
 )
 
 // checkPairs asks the model to read each changed pair of lines (the base lines and the head lines a diff shows
@@ -39,17 +40,22 @@ func (r *run) checkPairs(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr,
 	if len(all) == 0 || !fresh {
 		return
 	}
-	r.askPairs(all, lvls, B, H, rng, "")
-	// a second look at the pairs that still show a word on one side only, though both versions of the code have it
+	refused := r.askPairs(all, lvls, B, H, rng, "", nil)
+	// a second look at the pairs that still show a word on one side only, though both versions of the code have
+	// it, and at those with a fix that was refused (told why, so the next fix keeps the true part)
 	var left []pairShown
 	for _, p := range all {
-		if len(oneSided(p, B, H)) > 0 {
+		again := len(oneSided(p, B, H)) > 0
+		for _, l := range append(append([]*Line{}, p.bs...), p.hs...) {
+			again = again || refused[l] != ""
+		}
+		if again {
 			left = append(left, p)
 		}
 	}
 	if len(left) > 0 {
 		r.log("pairs: a second look at %d of %d pairs", len(left), len(all))
-		r.askPairs(left, lvls, B, H, rng, "These pairs still show words on one side only. Look again at each such word.\n\n")
+		r.askPairs(left, lvls, B, H, rng, "These pairs still show words on one side only, or a fix of theirs was refused. Look again at each such word, and give a fix that keeps to the line's own code lines.\n\n", refused)
 	}
 }
 
@@ -59,7 +65,10 @@ type pairShown struct {
 	bs, hs []*Line
 }
 
-func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map[string][2]int, lead string) {
+// askPairs asks for the corrections of pairs and applies them; it returns, for each line a fix of was refused, the
+// fix and why. A refused fix from an earlier round shows under its line.
+func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map[string][2]int, lead string, before map[*Line]string) map[*Line]string {
+	refused := map[*Line]string{}
 	type item struct {
 		l     *Line
 		S     *side
@@ -77,6 +86,9 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 			for _, l := range x.ls {
 				items = append(items, item{l, x.S, p.level})
 				rows = append(rows, fmt.Sprintf("  %d. %s [%s %d-%d] %s%s", len(items), x.mark, x.S.tag, l.S, l.E, strings.Repeat("  ", l.Indent), l.Text))
+				if why := before[l]; why != "" {
+					rows = append(rows, "     A fix of line "+strconv.Itoa(len(items))+" was refused: "+why)
+				}
 			}
 		}
 		if w := oneSided(p, B, H); len(w) > 0 {
@@ -110,17 +122,17 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 		ans, err := r.ask(prompt)
 		if err != nil {
 			r.log("pairs: %v", err)
-			return
+			return refused
 		}
 		raw, ok := FirstJSON(ans, '[', ']')
 		if !ok {
 			r.log("pairs: no JSON in the answer")
-			return
+			return refused
 		}
 		b, _ := json.Marshal(raw)
 		if json.Unmarshal(b, &found) != nil {
 			r.log("pairs: the answer is not a list of lines")
-			return
+			return refused
 		}
 		r.Cache.Put(key, found)
 	}
@@ -148,6 +160,7 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 		}
 		if why := pairFixWrong(l, t, it.S, lvls[it.level-1][side]); why != "" {
 			r.log("pairs %s [%d-%d]: kept %q, not %q (%s)", it.S.tag, l.S, l.E, l.Text, t, why)
+			refused[l] = strconv.Quote(t) + ", because " + why
 			continue
 		}
 		for i, o := range items {
@@ -159,6 +172,7 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 			done[o.l] = true
 		}
 	}
+	return refused
 }
 
 // pairFixWrong says why a pair correction t of line l cannot be taken, or "": it names something of the
@@ -166,11 +180,25 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 // starts after rules is built), or it copies in another row of its level ("<p> \"Asking GitHub…\"" put on the
 // row above it, PR 287).
 func pairFixWrong(l *Line, t string, S *side, level []*Line) string {
+	// its own code: its lines and those of the rows under it (a parent's range can stop where its children's start)
+	in := func(n int) bool { return n >= l.S && n <= l.E }
+	for k, o := range level {
+		if o != l {
+			continue
+		}
+		for _, c := range level[k+1:] {
+			if c.Indent <= l.Indent {
+				break
+			}
+			prev, c := in, c
+			in = func(n int) bool { return prev(n) || (n >= c.S && n <= c.E) }
+		}
+	}
 	var own, all strings.Builder
 	for n, c := range S.lines {
 		c = S.ctx.Lex.CutComment(c)
 		all.WriteString(c + "\n")
-		if n+1 >= l.S && n+1 <= l.E {
+		if in(n + 1) {
 			own.WriteString(c + "\n")
 		}
 	}
@@ -207,6 +235,23 @@ func hasWord(code, t string) bool {
 	return regexp.MustCompile(`(^|[^\w$])` + regexp.QuoteMeta(t) + `($|[^\w$])`).MatchString(code)
 }
 
+// namesOnly blanks a code line's strings, keeping a template's ${…} parts: a word in a string is not a name (PR
+// 302: "said" in "as GitHub said earlier" is not the variable said).
+func namesOnly(c string) string {
+	return js.ReplaceStrings(c, func(lit string) string {
+		var keep []string
+		for _, m := range reTemplatePart.FindAllStringSubmatch(lit, -1) {
+			keep = append(keep, m[1])
+		}
+		if lit[0] != '`' || len(keep) == 0 {
+			return `""`
+		}
+		return "(" + strings.Join(keep, ", ") + ")"
+	})
+}
+
+var reTemplatePart = regexp.MustCompile(`\$\{([^}]*)\}`)
+
 // rePairTok is a name in a summary line: an identifier, a dotted path, or a tag.
 var rePairTok = regexp.MustCompile(`</?[A-Za-z][\w.-]*>|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*`)
 
@@ -229,7 +274,7 @@ func oneSided(p pairShown, B, H *side) []string {
 		for _, l := range ls {
 			for n := l.S; n <= l.E && n <= len(S.lines); n++ {
 				if n >= 1 {
-					b.WriteString(S.ctx.Lex.CutComment(S.lines[n-1]))
+					b.WriteString(namesOnly(S.ctx.Lex.CutComment(S.lines[n-1])))
 					b.WriteString("\n")
 				}
 			}

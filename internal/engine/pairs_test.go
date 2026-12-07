@@ -150,6 +150,24 @@ func TestOneSided(t *testing.T) {
 	if got != "</time> (+ only)" {
 		t.Errorf("got %q, want %q", got, "</time> (+ only)")
 	}
+	// a word in a string is not a name (PR 302: "said" in "as GitHub said earlier"); a template's ${…} part is
+	B = mk("base", []string{`<Top note={stale ? "as GitHub said earlier" : `+"`${n} ok`"+`}>`})
+	H = mk("head", []string{`<Top note={said ?? n}>`})
+	p = pairShown{
+		bs: []*Line{{Text: "<Top note>", S: 1, E: 1}},
+		hs: []*Line{{Text: "<Top note={said}>, n", S: 1, E: 1}},
+	}
+	if got := strings.Join(oneSided(p, B, H), "; "); got != "" {
+		t.Errorf("got %q, want none", got)
+	}
+	p.hs[0].Text = "<Top note={said}>, then"
+	p.bs[0].Text = "<Top note> then"
+	if got := strings.Join(oneSided(p, B, H), "; "); got != "" {
+		t.Errorf("got %q, want none", got)
+	}
+	if got := namesOnly(`x = "said" + ` + "`${n} ok`"); got != `x = "" + (n)` {
+		t.Errorf("namesOnly: %q", got)
+	}
 }
 
 // A pair correction may not name what its own code lines lack, nor copy in another row of its level.
@@ -177,5 +195,70 @@ func TestPairFixWrong(t *testing.T) {
 		if got := pairFixWrong(c.l, c.t, S, level); got != c.want {
 			t.Errorf("%q: got %q, want %q", c.t, got, c.want)
 		}
+	}
+}
+
+// A row's own code takes in the rows under it: a parent whose range stops where its children's start may name
+// what they hold (PR 287: "ask" in ReviewProvider's value memo).
+func TestPairFixWrongChildren(t *testing.T) {
+	S := &side{tag: "head", lines: []string{
+		`value := memo(view,`,
+		`  send(ask))`,
+		`ask := 1`,
+	}, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: "head"}}
+	parent := &Line{Text: "value = memo with view", S: 1, E: 1}
+	child := &Line{Text: "send", S: 2, E: 2, Indent: 1}
+	if got := pairFixWrong(parent, "value = memo with view, ask", S, []*Line{parent, child}); got != "" {
+		t.Errorf("got %q, want none", got)
+	}
+	if got := pairFixWrong(parent, "value = memo with view, ask", S, []*Line{parent}); got == "" {
+		t.Errorf("without the child row the fix should be refused")
+	}
+}
+
+// refusedThenFixed answers with a fix that names code outside its line, then, told why it was refused, a true one.
+type refusedThenFixed struct {
+	bad, good string
+	told      *bool
+}
+
+func (a refusedThenFixed) Ask(q string) (string, float64, error) {
+	m := reHeadItem.FindStringSubmatch(q)
+	if m == nil {
+		return "[]", 0, nil
+	}
+	fix := a.bad
+	if strings.Contains(q, "was refused: ") {
+		*a.told, fix = true, a.good
+	}
+	return fmt.Sprintf(`[{"line": %s, "why": "refresh is still there", "text": %q}]`, m[1], fix), 0, nil
+}
+
+// A refused fix is asked for again, with the reason: the true part of it is not lost (PR 291's discordMerged kept
+// dropping "no mentions allowed" when its fix also took a word from the other side).
+func TestCheckPairsRetriesARefusedFix(t *testing.T) {
+	P, err := prompts.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := model.OpenCache(filepath.Join(t.TempDir(), "cache.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(tag string, code []string) *side {
+		return &side{tag: tag, file: "a.go", lines: code, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: tag, Changed: map[int]bool{2: true}, FnNames: NewNames(nil), FileNames: NewNames(nil)}}
+	}
+	B := mk("base", []string{"func f() {", "\trefresh := load", "}", "rules := 1"})
+	H := mk("head", []string{"func f() {", "\trefresh := load; retry := again", "}", "rules := 1"})
+	lvls := [][2][]*Line{{{{Text: "refresh = load", S: 2, E: 2}}, {{Text: "retry = again", S: 2, E: 2}}}}
+	told := false
+	a := refusedThenFixed{bad: "refresh = load, retry = again, rules", good: "refresh = load, retry = again", told: &told}
+	r := &run{Builder: &Builder{Model: a, Cache: cache, Prompts: P}, name: "f"}
+	r.checkPairs(lvls, nil, nil, B, H, map[string][2]int{"base": {1, 4}, "head": {1, 4}})
+	if !told {
+		t.Fatal("the second look was not told the fix was refused")
+	}
+	if got := lvls[0][1][0].Text; got != a.good {
+		t.Errorf("head reads %q, want %q", got, a.good)
 	}
 }
