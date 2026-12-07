@@ -439,11 +439,12 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 				toLines  []string
 				tag      string
 			}{{bs, hs, headLines, "head"}, {hs, bs, baseLines, "base"}} {
-				have := wordsIn(texts(dir.to))
+				toText := texts(dir.to)
+				have := wordsIn(toText)
 				added := 0
 				for _, w := range named(texts(dir.from)) {
 					// only a name both versions hold on the same unchanged code, never a value that changed (a span)
-					if added >= 2 || have[w] {
+					if added >= 2 || have[w] || reAttrAll.MatchString(w) && strings.Contains(toText, w) {
 						continue
 					}
 					ok := true

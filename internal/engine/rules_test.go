@@ -300,6 +300,16 @@ func TestAlignWording(t *testing.T) {
 	d = &levels.Data{Hunks: []levels.Hunk{{Os: 4, Oc: 0, Ns: 5, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 4: 4, 6: 5, 7: 6}, P2B: levels.IntMap{}}
 	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
 	eq(t, b[0].Text, "<button aria-pressed={on} onClick> title")
+
+	// an attribute both rows already show is not added again
+	base = []string{"", "<Link", "  href={i.href}>", "  {says(i)}", "</Link>"}
+	head = []string{"", "<Link", "  href={i.href}>", "  {inboxRepo(i)}", "  {says(i)}", "</Link>"}
+	b = []*Line{L(0, "<Link href={i.href}> {says(i)}", 2, 5)}
+	h = []*Line{L(0, "<Link href={i.href}> inboxRepo(i), {says(i)}", 2, 6)}
+	d = &levels.Data{Hunks: []levels.Hunk{{Os: 3, Oc: 0, Ns: 4, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 5: 4, 6: 5}, P2B: levels.IntMap{}}
+	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
+	eq(t, b[0].Text, "<Link href={i.href}> {says(i)}")
+	eq(t, h[0].Text, "<Link href={i.href}> inboxRepo(i), {says(i)}")
 	_ = diff.Same
 }
 
