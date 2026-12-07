@@ -490,7 +490,7 @@ func (r *run) frozenLines(S *side, lower []*Line, label string, maxLen int) *fro
 	for _, f := range cand {
 		if keep(f) {
 			l := *f.Line
-			l.Fixed, l.Plain, l.Aligned, l.AlignedBefore, l.Frozen = f.Src.Fixed, f.Src.Plain, f.Src.Aligned, f.Src.Aligned, true
+			l.Fixed, l.Plain, l.Aligned, l.AlignedBefore, l.Frozen, l.Checked = f.Src.Fixed, f.Src.Plain, f.Src.Aligned, f.Src.Aligned, true, f.Src.Checked
 			out.lines = append(out.lines, &l)
 		} else {
 			out.rejected = append(out.rejected, &Line{From: f.Line.From, To: f.Line.To, Indent: f.Line.Indent, Text: f.Src.Text})

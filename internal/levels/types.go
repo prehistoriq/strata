@@ -22,6 +22,7 @@ type Line struct {
 	Plain     bool     `json:"plain,omitempty"`   // a repair turned an invented name into plain words
 	Aligned   bool     `json:"aligned,omitempty"` // a name was added to match the other side's wording
 	Fallback  bool     `json:"fallback,omitempty"`
+	Checked   bool     `json:"checked,omitempty"`   // the model read it against its code (engine verify)
 	Delta     []string `json:"delta,omitempty"`     // what changed under a line, for a "•" note
 	DeltaCode string   `json:"deltaCode,omitempty"` // else the first changed code line, shortened
 

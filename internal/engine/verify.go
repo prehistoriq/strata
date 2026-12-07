@@ -18,15 +18,16 @@ type verified struct {
 // verify asks the model to read every line it wrote on this side, at all three levels, against the code under
 // it, and takes the smallest correction for each line it finds false: other arguments than the code passes, a
 // thing shown inside what the code has beside it, a condition on the wrong branch, a value the code does not
-// have. A line copied from the other side or kept from an earlier build is left alone; the repairs run after,
-// so a correction still holds to the rules on names and calls.
+// have. A line copied from the other side is left alone, and so is one kept from an earlier build that checked
+// it; one kept from a build before the check is read. The repairs run after, so a correction still holds to the
+// rules on names and calls.
 func (r *run) verify(S *side, lv [3][]*Line) {
 	var lines []*Line
 	var shown []string
 	lo, hi := 0, 0
 	for k, ls := range lv {
 		for _, l := range ls {
-			if l.Fixed || l.Frozen || l.S < 1 || strings.TrimSpace(l.Text) == "" {
+			if l.Fixed || l.Frozen && l.Checked || l.S < 1 || strings.TrimSpace(l.Text) == "" {
 				continue
 			}
 			lines = append(lines, l)
@@ -40,6 +41,12 @@ func (r *run) verify(S *side, lv [3][]*Line) {
 	if len(lines) == 0 {
 		return
 	}
+	ok := false
+	defer func() {
+		for _, l := range lines {
+			l.Checked = ok
+		}
+	}()
 	var code []string
 	for n := lo; n <= hi && n <= len(S.lines); n++ {
 		code = append(code, fmt.Sprintf("%d: %s", n, S.lines[n-1]))
@@ -70,6 +77,7 @@ func (r *run) verify(S *side, lv [3][]*Line) {
 		}
 		r.Cache.Put(key, found)
 	}
+	ok = true
 	for _, f := range found {
 		if f.Line < 1 || f.Line > len(lines) {
 			continue
