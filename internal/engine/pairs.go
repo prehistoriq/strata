@@ -73,6 +73,7 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 		l     *Line
 		S     *side
 		level int
+		other string // the other side's code under the pair
 	}
 	var items []item
 	var shown []string
@@ -83,8 +84,12 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 			S    *side
 			mark string
 		}{{p.bs, B, "−"}, {p.hs, H, "+"}} {
+			other := pairCode(H, p.hs)
+			if x.S == H {
+				other = pairCode(B, p.bs)
+			}
 			for _, l := range x.ls {
-				items = append(items, item{l, x.S, p.level})
+				items = append(items, item{l, x.S, p.level, other})
 				rows = append(rows, fmt.Sprintf("  %d. %s [%s %d-%d] %s%s", len(items), x.mark, x.S.tag, l.S, l.E, strings.Repeat("  ", l.Indent), l.Text))
 				if why := before[l]; why != "" {
 					rows = append(rows, "     A fix of line "+strconv.Itoa(len(items))+" was refused: "+why)
@@ -158,7 +163,7 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 		if it.S == H {
 			side = 1
 		}
-		if why := pairFixWrong(l, t, it.S, lvls[it.level-1][side]); why != "" {
+		if why := pairFixWrong(l, t, it.S, lvls[it.level-1][side], it.other); why != "" {
 			r.log("pairs %s [%d-%d]: kept %q, not %q (%s)", it.S.tag, l.S, l.E, l.Text, t, why)
 			refused[l] = strconv.Quote(t) + ", because " + why
 			continue
@@ -179,7 +184,11 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 // function's code that the line's own code lines do not have (PR 302: "rules" put on PullTop's <Top> row, which
 // starts after rules is built), or it copies in another row of its level ("<p> \"Asking GitHub…\"" put on the
 // row above it, PR 287).
-func pairFixWrong(l *Line, t string, S *side, level []*Line) string {
+//
+// A word counts as a name when the other side's code under the pair has it as one: the fix carries it over. A
+// word that is only prose there ("merge message payload") may stay, and so may a leading place ("after
+// </DevFrame>: "), which names what is outside the line on purpose.
+func pairFixWrong(l *Line, t string, S *side, level []*Line, other string) string {
 	// its own code: its lines and those of the rows under it (a parent's range can stop where its children's start)
 	in := func(n int) bool { return n >= l.S && n <= l.E }
 	for k, o := range level {
@@ -206,8 +215,8 @@ func pairFixWrong(l *Line, t string, S *side, level []*Line) string {
 	for _, w := range rePairTok.FindAllString(l.Text, -1) {
 		was[w] = true
 	}
-	for _, w := range rePairTok.FindAllString(t, -1) {
-		if len(w) >= 3 && !was[w] && hasName(all.String(), w) && !hasWord(own.String(), w) {
+	for _, w := range rePairTok.FindAllString(rePlacePrefix.ReplaceAllString(t, ""), -1) {
+		if len(w) >= 3 && !was[w] && hasName(other, w) && hasName(all.String(), w) && !hasWord(own.String(), w) {
 			return w + " is not in its code lines"
 		}
 	}
@@ -218,6 +227,9 @@ func pairFixWrong(l *Line, t string, S *side, level []*Line) string {
 	}
 	return ""
 }
+
+// rePlacePrefix is a line's leading place: "after </DevFrame>: ", "in the effect: ".
+var rePlacePrefix = regexp.MustCompile(`^(after|before|in|inside) [^:]{1,40}: `)
 
 // hasName reports name t in code: a tag as written, else a whole name.
 func hasName(code, t string) bool {
@@ -233,6 +245,20 @@ func hasWord(code, t string) bool {
 		return strings.Contains(code, t)
 	}
 	return regexp.MustCompile(`(^|[^\w$])` + regexp.QuoteMeta(t) + `($|[^\w$])`).MatchString(code)
+}
+
+// pairCode is the code under lines, comments cut and strings blanked.
+func pairCode(S *side, ls []*Line) string {
+	var b strings.Builder
+	for _, l := range ls {
+		for n := l.S; n <= l.E && n <= len(S.lines); n++ {
+			if n >= 1 {
+				b.WriteString(namesOnly(S.ctx.Lex.CutComment(S.lines[n-1])))
+				b.WriteString("\n")
+			}
+		}
+	}
+	return b.String()
 }
 
 // namesOnly blanks a code line's strings, keeping a template's ${…} parts: a word in a string is not a name (PR
@@ -269,21 +295,9 @@ func oneSided(p pairShown, B, H *side) []string {
 		}
 		return m
 	}
-	code := func(S *side, ls []*Line) string {
-		var b strings.Builder
-		for _, l := range ls {
-			for n := l.S; n <= l.E && n <= len(S.lines); n++ {
-				if n >= 1 {
-					b.WriteString(namesOnly(S.ctx.Lex.CutComment(S.lines[n-1])))
-					b.WriteString("\n")
-				}
-			}
-		}
-		return b.String()
-	}
 	has := hasName
 	bt, ht := toks(p.bs), toks(p.hs)
-	bc, hc := code(B, p.bs), code(H, p.hs)
+	bc, hc := pairCode(B, p.bs), pairCode(H, p.hs)
 	var out []string
 	for _, x := range []struct {
 		mine, other map[string]bool

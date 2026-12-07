@@ -178,6 +178,7 @@ func TestPairFixWrong(t *testing.T) {
 		`  <p className="x">Asking</p>`,
 		`body := res.json()`,
 		`json := 1`,
+		`message := 2`,
 	}, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: "head"}}
 	top := &Line{Text: "<Top note={said}>", S: 2, E: 3}
 	child := &Line{Text: `<p className> "Asking"`, S: 3, E: 3}
@@ -191,8 +192,11 @@ func TestPairFixWrong(t *testing.T) {
 		{top, `<Top note={said}>: <p className> "Asking"`, `it copies the row "<p className> \"Asking\""`},
 		{child, `<p className="x"> "Asking"`, ""},
 		{&Line{Text: "body = res", S: 4, E: 4}, "body = res json", ""},
+		// a prose word the other side's code does not have as a name, and a leading place, may stay
+		{top, "<Top note={said}> as the message", ""},
+		{child, `after </Top>: <p className> "Asking"`, ""},
 	} {
-		if got := pairFixWrong(c.l, c.t, S, level); got != c.want {
+		if got := pairFixWrong(c.l, c.t, S, level, "<Top note={rules}>\n</Top>"); got != c.want {
 			t.Errorf("%q: got %q, want %q", c.t, got, c.want)
 		}
 	}
@@ -208,10 +212,10 @@ func TestPairFixWrongChildren(t *testing.T) {
 	}, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: "head"}}
 	parent := &Line{Text: "value = memo with view", S: 1, E: 1}
 	child := &Line{Text: "send", S: 2, E: 2, Indent: 1}
-	if got := pairFixWrong(parent, "value = memo with view, ask", S, []*Line{parent, child}); got != "" {
+	if got := pairFixWrong(parent, "value = memo with view, ask", S, []*Line{parent, child}, "memo(view, ask)"); got != "" {
 		t.Errorf("got %q, want none", got)
 	}
-	if got := pairFixWrong(parent, "value = memo with view, ask", S, []*Line{parent}); got == "" {
+	if got := pairFixWrong(parent, "value = memo with view, ask", S, []*Line{parent}, "memo(view, ask)"); got == "" {
 		t.Errorf("without the child row the fix should be refused")
 	}
 }
@@ -248,7 +252,7 @@ func TestCheckPairsRetriesARefusedFix(t *testing.T) {
 	mk := func(tag string, code []string) *side {
 		return &side{tag: tag, file: "a.go", lines: code, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: tag, Changed: map[int]bool{2: true}, FnNames: NewNames(nil), FileNames: NewNames(nil)}}
 	}
-	B := mk("base", []string{"func f() {", "\trefresh := load", "}", "rules := 1"})
+	B := mk("base", []string{"func f() {", "\trefresh := load(rules)", "}", "rules := 1"})
 	H := mk("head", []string{"func f() {", "\trefresh := load; retry := again", "}", "rules := 1"})
 	lvls := [][2][]*Line{{{{Text: "refresh = load", S: 2, E: 2}}, {{Text: "retry = again", S: 2, E: 2}}}}
 	told := false
