@@ -90,3 +90,30 @@ func TestNotPlace(t *testing.T) {
 		}
 	}
 }
+
+// Reading a few lines, verify shows the lines each sits in, unnumbered, so its indent does not seem to put it
+// inside the line listed before it (ForYou, PR 291).
+func TestVerifyLinesShowWhereALineSits(t *testing.T) {
+	li := &Line{Text: "<li>", S: 139, E: 158, Indent: 0}
+	link := &Line{Text: "<Link aria-label>", S: 151, E: 157, Indent: 1}
+	done := &Line{Text: "<ol> done", S: 178, E: 200, Indent: 0}
+	btn := &Line{Text: "<button> Seen", S: 191, E: 198, Indent: 1}
+	lv := [3][]*Line{nil, nil, {li, link, done, btn}}
+	lines, shown, lo, hi := verifyLines(lv, map[*Line]bool{link: true, btn: true})
+	want := []string{
+		"·. L3 [139-158] <li>",
+		"1. L3 [151-157]   <Link aria-label>",
+		"·. L3 [178-200] <ol> done",
+		"2. L3 [191-198]   <button> Seen",
+	}
+	if strings.Join(shown, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(shown, "\n"), strings.Join(want, "\n"))
+	}
+	if len(lines) != 2 || lines[0] != link || lines[1] != btn || lo != 151 || hi != 198 {
+		t.Errorf("lines %v, range %d-%d", lines, lo, hi)
+	}
+	// reading every line, none is context
+	if _, shown, _, _ := verifyLines(lv, nil); strings.Contains(strings.Join(shown, "\n"), "·") {
+		t.Errorf("context shown when every line is read:\n%s", strings.Join(shown, "\n"))
+	}
+}

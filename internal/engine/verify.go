@@ -35,25 +35,7 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 	if only != nil && len(only) == 0 {
 		return
 	}
-	var lines []*Line
-	var shown []string
-	lo, hi := 0, 0
-	for k, ls := range lv {
-		for _, l := range ls {
-			if l.Fixed || l.S < 1 || strings.TrimSpace(l.Text) == "" {
-				continue
-			}
-			if only != nil && !only[l] || only == nil && l.Frozen && l.Checked {
-				continue
-			}
-			lines = append(lines, l)
-			shown = append(shown, fmt.Sprintf("%d. L%d [%d-%d] %s%s", len(lines), k+1, l.S, l.E, strings.Repeat("  ", l.Indent), l.Text))
-			if lo == 0 || l.S < lo {
-				lo = l.S
-			}
-			hi = max(hi, l.E)
-		}
-	}
+	lines, shown, lo, hi := verifyLines(lv, only)
 	if len(lines) == 0 {
 		return
 	}
@@ -69,6 +51,9 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 	}
 	head := strings.NewReplacer("{NAME}", r.name, "{FILE}", S.file).Replace(r.Prompts.Verify)
 	prompt := head + "\n\nThe code:\n" + strings.Join(code, "\n") + "\n\nThe summary lines (level, the code lines under it, the text):\n" + strings.Join(shown, "\n")
+	if len(shown) > len(lines) {
+		prompt += "\n\nA line with · for a number only shows what the numbered lines under it sit in: leave it."
+	}
 	h := sha256.Sum256([]byte(prompt))
 	key := r.sideKey(S, "verify", hex.EncodeToString(h[:]))
 
@@ -138,4 +123,41 @@ func editedSince(was map[*Line]string, lv [3][]*Line) map[*Line]bool {
 		}
 	}
 	return out
+}
+
+// verifyLines lists the lines verify reads, numbered for the answer, and the code range under them. With only,
+// each line it reads comes after the lines it sits in at its level, shown with · and no number, so an indented
+// line does not seem to sit in whatever line was listed before it (ForYou, PR 291: a <Link> in a waiting <li>
+// read as inside the done list's <button>).
+func verifyLines(lv [3][]*Line, only map[*Line]bool) (lines []*Line, shown []string, lo, hi int) {
+	for k, ls := range lv {
+		var stack []*Line
+		put := map[*Line]bool{}
+		for _, l := range ls {
+			for len(stack) > 0 && stack[len(stack)-1].Indent >= l.Indent {
+				stack = stack[:len(stack)-1]
+			}
+			read := !(l.Fixed || l.S < 1 || strings.TrimSpace(l.Text) == "") &&
+				!(only != nil && !only[l] || only == nil && l.Frozen && l.Checked)
+			if read {
+				if only != nil {
+					for _, a := range stack {
+						if !put[a] {
+							put[a] = true
+							shown = append(shown, fmt.Sprintf("·. L%d [%d-%d] %s%s", k+1, a.S, a.E, strings.Repeat("  ", a.Indent), a.Text))
+						}
+					}
+				}
+				put[l] = true
+				lines = append(lines, l)
+				shown = append(shown, fmt.Sprintf("%d. L%d [%d-%d] %s%s", len(lines), k+1, l.S, l.E, strings.Repeat("  ", l.Indent), l.Text))
+				if lo == 0 || l.S < lo {
+					lo = l.S
+				}
+				hi = max(hi, l.E)
+			}
+			stack = append(stack, l)
+		}
+	}
+	return
 }
