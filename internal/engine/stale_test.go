@@ -1,6 +1,10 @@
 package engine
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/prehistoriq/strata/internal/levels"
+)
 
 func TestStaleProblems(t *testing.T) {
 	code := []string{"function HomePage() {", "  return <main>", "    <SiteHeader login={v} />", "  </main>", "}"}
@@ -44,5 +48,21 @@ func TestQuoteProblems(t *testing.T) {
 	bad := []*Line{{Text: `out("All clear") if done empty`, From: 0, To: 0}}
 	if len(QuoteProblems(bad, lower, code)) == 0 {
 		t.Error("a quote the code does not have passed")
+	}
+}
+
+func TestFrozenLineStale(t *testing.T) {
+	// #291 DashView: an earlier build's line names repo.name, which the new code no longer has
+	code := []string{"  const where = inbox ? new Set(inbox.waiting.map(inboxRepo)).size : 0"}
+	lower := []*Line{{Text: "where = inbox ? unique inboxRepo count : 0", S: 1, E: 1}}
+	old := "const where = inbox\n ? new Set(inbox.waiting.map((i) => `${i.repo.owner}/${i.repo.name}`)).size\n : 0"
+	r := &run{prior: &levels.Data{Head: &levels.Side{Levels: map[int][]*Line{
+		1: {{From: 0, To: 0, Text: "where by repo.name inboxRepo, 0"}},
+		2: {{From: 0, To: 0, Text: lower[0].Text}},
+	}}}}
+	S := &side{tag: "head", lines: code, ctx: &Ctx{OtherText: old}}
+	fz := r.frozenLines(S, lower, "P1", 80)
+	if len(fz.lines) != 0 || len(fz.rejected) != 1 {
+		t.Errorf("an earlier build's stale line was kept: %d kept, %d rejected", len(fz.lines), len(fz.rejected))
 	}
 }

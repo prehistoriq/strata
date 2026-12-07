@@ -466,6 +466,12 @@ func (r *run) frozenLines(S *side, lower []*Line, label string, maxLen int) *fro
 		if f.Src.Fixed {
 			return true
 		}
+		// an earlier build's line over code this change rewrote may name what only the old version has
+		c0 := *f.Line
+		c0.Fixed, c0.Frozen = false, false
+		if len(StaleProblems(S.tag, []*Line{&c0}, lower[f.Line.From:f.Line.To+1], S.lines, S.ctx.OtherText)) > 0 {
+			return false
+		}
 		if f.Src.Named || f.Src.Plain || f.Src.Aligned {
 			if len(OwnSide(S.ctx, f.Line.Text, S.lines, s, e)) > 0 {
 				return false
