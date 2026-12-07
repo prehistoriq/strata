@@ -151,3 +151,28 @@ func TestOneSided(t *testing.T) {
 		t.Errorf("got %q, want %q", got, "</time> (+ only)")
 	}
 }
+
+// A pair correction may not name what its own code lines lack, nor copy in another row of its level.
+func TestPairFixWrong(t *testing.T) {
+	S := &side{tag: "head", lines: []string{
+		`said := join(approved, rules)`,
+		`return <Top note={said}>`,
+		`  <p className="x">Asking</p>`,
+	}, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: "head"}}
+	top := &Line{Text: "<Top note={said}>", S: 2, E: 3}
+	child := &Line{Text: `<p className> "Asking"`, S: 3, E: 3}
+	level := []*Line{top, child}
+	for _, c := range []struct {
+		l    *Line
+		t    string
+		want string
+	}{
+		{top, "<Top note={said}>, rules", "rules is not in its code lines"},
+		{top, `<Top note={said}>: <p className> "Asking"`, `it copies the row "<p className> \"Asking\""`},
+		{child, `<p className="x"> "Asking"`, ""},
+	} {
+		if got := pairFixWrong(c.l, c.t, S, level); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.t, got, c.want)
+		}
+	}
+}

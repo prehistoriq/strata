@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/prehistoriq/strata/internal/diff"
@@ -38,7 +39,7 @@ func (r *run) checkPairs(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr,
 	if len(all) == 0 || !fresh {
 		return
 	}
-	r.askPairs(all, B, H, rng, "")
+	r.askPairs(all, lvls, B, H, rng, "")
 	// a second look at the pairs that still show a word on one side only, though both versions of the code have it
 	var left []pairShown
 	for _, p := range all {
@@ -48,7 +49,7 @@ func (r *run) checkPairs(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr,
 	}
 	if len(left) > 0 {
 		r.log("pairs: a second look at %d of %d pairs", len(left), len(all))
-		r.askPairs(left, B, H, rng, "These pairs still show words on one side only. Look again at each such word.\n\n")
+		r.askPairs(left, lvls, B, H, rng, "These pairs still show words on one side only. Look again at each such word.\n\n")
 	}
 }
 
@@ -58,10 +59,11 @@ type pairShown struct {
 	bs, hs []*Line
 }
 
-func (r *run) askPairs(pairs []pairShown, B, H *side, rng map[string][2]int, lead string) {
+func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map[string][2]int, lead string) {
 	type item struct {
-		l *Line
-		S *side
+		l     *Line
+		S     *side
+		level int
 	}
 	var items []item
 	var shown []string
@@ -73,7 +75,7 @@ func (r *run) askPairs(pairs []pairShown, B, H *side, rng map[string][2]int, lea
 			mark string
 		}{{p.bs, B, "−"}, {p.hs, H, "+"}} {
 			for _, l := range x.ls {
-				items = append(items, item{l, x.S})
+				items = append(items, item{l, x.S, p.level})
 				rows = append(rows, fmt.Sprintf("  %d. %s [%s %d-%d] %s%s", len(items), x.mark, x.S.tag, l.S, l.E, strings.Repeat("  ", l.Indent), l.Text))
 			}
 		}
@@ -140,6 +142,14 @@ func (r *run) askPairs(pairs []pairShown, B, H *side, rng map[string][2]int, lea
 			continue
 		}
 		t = PlainWords(t, it.S.ctx)
+		side := 0
+		if it.S == H {
+			side = 1
+		}
+		if why := pairFixWrong(l, t, it.S, lvls[it.level-1][side]); why != "" {
+			r.log("pairs %s [%d-%d]: kept %q, not %q (%s)", it.S.tag, l.S, l.E, l.Text, t, why)
+			continue
+		}
 		for i, o := range items {
 			if o.S != it.S || o.l.S != l.S || o.l.E != l.E || was[i] != was[f.Line-1] || o.l.Fixed || done[o.l] {
 				continue
@@ -149,6 +159,44 @@ func (r *run) askPairs(pairs []pairShown, B, H *side, rng map[string][2]int, lea
 			done[o.l] = true
 		}
 	}
+}
+
+// pairFixWrong says why a pair correction t of line l cannot be taken, or "": it names something of the
+// function's code that the line's own code lines do not have (PR 302: "rules" put on PullTop's <Top> row, which
+// starts after rules is built), or it copies in another row of its level ("<p> \"Asking GitHub…\"" put on the
+// row above it, PR 287).
+func pairFixWrong(l *Line, t string, S *side, level []*Line) string {
+	var own, all strings.Builder
+	for n, c := range S.lines {
+		c = S.ctx.Lex.CutComment(c)
+		all.WriteString(c + "\n")
+		if n+1 >= l.S && n+1 <= l.E {
+			own.WriteString(c + "\n")
+		}
+	}
+	was := map[string]bool{}
+	for _, w := range rePairTok.FindAllString(l.Text, -1) {
+		was[w] = true
+	}
+	for _, w := range rePairTok.FindAllString(t, -1) {
+		if len(w) >= 3 && !was[w] && hasName(all.String(), w) && !hasName(own.String(), w) {
+			return w + " is not in its code lines"
+		}
+	}
+	for _, o := range level {
+		if o != l && len([]rune(o.Text)) >= 8 && strings.Contains(t, o.Text) && !strings.Contains(l.Text, o.Text) {
+			return "it copies the row " + strconv.Quote(o.Text)
+		}
+	}
+	return ""
+}
+
+// hasName reports name t in code: a tag as written, else a whole name.
+func hasName(code, t string) bool {
+	if strings.HasPrefix(t, "<") {
+		return strings.Contains(code, t)
+	}
+	return regexp.MustCompile(`(^|[^\w$.])` + regexp.QuoteMeta(t) + `($|[^\w$])`).MatchString(code)
 }
 
 // rePairTok is a name in a summary line: an identifier, a dotted path, or a tag.
@@ -180,12 +228,7 @@ func oneSided(p pairShown, B, H *side) []string {
 		}
 		return b.String()
 	}
-	has := func(code, t string) bool {
-		if strings.HasPrefix(t, "<") {
-			return strings.Contains(code, t)
-		}
-		return regexp.MustCompile(`(^|[^\w$.])` + regexp.QuoteMeta(t) + `($|[^\w$])`).MatchString(code)
-	}
+	has := hasName
 	bt, ht := toks(p.bs), toks(p.hs)
 	bc, hc := code(B, p.bs), code(H, p.hs)
 	var out []string
