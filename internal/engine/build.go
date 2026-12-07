@@ -1000,16 +1000,32 @@ func StaleProblems(tag string, lines, lower []*Line, code []string, otherText st
 		if l.Fixed || l.Frozen {
 			continue
 		}
+		stale := ""
 		for _, w := range reWord4.FindAllString(Untag(l.Text), -1) {
 			lw := strings.ToLower(w)
 			if HasTok(old, lw) && !strings.Contains(head, lw) {
-				out = append(out, fmt.Sprintf(`line %d names "%s", which only the old version has; describe what this version does`, k, w))
+				stale = w
 				break
 			}
+		}
+		// a chain a.b counts whole: "repo.name" is stale where the new code only has inboxRepo and name elsewhere
+		if stale == "" {
+			for _, c := range reDotChain.FindAllString(Untag(l.Text), -1) {
+				lc := strings.ToLower(c)
+				if strings.Contains(old, lc) && !strings.Contains(head, lc) {
+					stale = c
+					break
+				}
+			}
+		}
+		if stale != "" {
+			out = append(out, fmt.Sprintf(`line %d names "%s", which only the old version has; describe what this version does`, k, stale))
 		}
 	}
 	return out
 }
+
+var reDotChain = regexp.MustCompile(`[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+`)
 
 var (
 	reLineQuote = regexp.MustCompile(`"([^"]{3,})"`)

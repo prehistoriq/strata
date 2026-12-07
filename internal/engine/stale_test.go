@@ -19,6 +19,21 @@ func TestStaleProblems(t *testing.T) {
 	}
 }
 
+func TestStaleChain(t *testing.T) {
+	// #291 DashView: the new code counts inboxRepo; repo.owner and repo.name are only in the old code
+	code := []string{"  const where = inbox ? new Set(inbox.waiting.map(inboxRepo)).size : 0"}
+	lower := []*Line{{Text: "where = inbox ? unique inboxRepo count : 0", S: 1, E: 1}}
+	old := "const where = inbox\n ? new Set(inbox.waiting.map((i) => `${i.repo.owner}/${i.repo.name}`)).size\n : 0"
+	stale := []*Line{{Text: "where by repo.name inboxRepo, 0", From: 0, To: 0}}
+	if len(StaleProblems("head", stale, lower, code, old)) == 0 {
+		t.Error("a line naming repo.name, which only the old code has, passed")
+	}
+	fresh := []*Line{{Text: "where = count of unique inboxRepo", From: 0, To: 0}}
+	if p := StaleProblems("head", fresh, lower, code, old); len(p) != 0 {
+		t.Errorf("a line about the new code failed: %v", p)
+	}
+}
+
 func TestQuoteProblems(t *testing.T) {
 	code := []string{"function s(done) {", "  if (!done.length) out(\"Nothing waits to be sent here.\")", "  else out(`Sent ${done.length} runs`)", "}"}
 	lower := []*Line{{Text: "if !done.length: out(\"Nothing waits…\")", S: 2, E: 2}, {Text: "else out(Sent n runs)", S: 3, E: 3}}
