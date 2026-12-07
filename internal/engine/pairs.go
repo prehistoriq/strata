@@ -372,6 +372,75 @@ func oneSided(p pairShown, B, H *side) []string {
 			out = append(out, w+" ("+x.mark+" only)")
 		}
 	}
+	return append(out, attrOneSided(p, bc, hc)...)
+}
+
+// attrOneSided lists the names one row of a pair shows inside an attribute's braces (aria-label={…}) and its
+// partner's same attribute leaves out, while that attribute in both codes still has them: "act in aria-label (−
+// only)" (ForYou, PR 291). A name the partner row shows elsewhere would pass oneSided, and still read as gone from
+// the label.
+func attrOneSided(p pairShown, bc, hc string) []string {
+	join := func(ls []*Line) string {
+		var t []string
+		for _, l := range ls {
+			t = append(t, l.Text)
+		}
+		return strings.Join(t, "\n")
+	}
+	br, hr := attrValues(join(p.bs)), attrValues(join(p.hs))
+	bv, hv := attrValues(bc), attrValues(hc)
+	var out []string
+	for _, x := range []struct {
+		mine, other map[string]string
+		mark        string
+	}{{br, hr, "−"}, {hr, br, "+"}} {
+		var names []string
+		for a := range x.mine {
+			if _, ok := x.other[a]; ok {
+				names = append(names, a)
+			}
+		}
+		sort.Strings(names)
+		for _, a := range names {
+			theirs := map[string]bool{}
+			for _, t := range rePairTok.FindAllString(x.other[a], -1) {
+				theirs[t] = true
+			}
+			seen := map[string]bool{}
+			for _, t := range rePairTok.FindAllString(x.mine[a], -1) {
+				if len(t) < 3 || theirs[t] || seen[t] || !hasName(bv[a], t) || !hasName(hv[a], t) {
+					continue
+				}
+				seen[t] = true
+				out = append(out, t+" in "+a+" ("+x.mark+" only)")
+			}
+		}
+	}
+	return out
+}
+
+// reAttrOpen opens an attribute's braces: aria-label={
+var reAttrOpen = regexp.MustCompile(`([A-Za-z][\w-]*)=\{`)
+
+// attrValues maps each attribute written name={…} in s to what its braces hold, the values of one name joined.
+func attrValues(s string) map[string]string {
+	out := map[string]string{}
+	for _, m := range reAttrOpen.FindAllStringSubmatchIndex(s, -1) {
+		depth, i := 1, m[1]
+		for ; i < len(s) && depth > 0; i++ {
+			switch s[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+		}
+		name := s[m[2]:m[3]]
+		if out[name] != "" {
+			out[name] += " "
+		}
+		out[name] += s[m[1]:max(m[1], i-1)]
+	}
 	return out
 }
 

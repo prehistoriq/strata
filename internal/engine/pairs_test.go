@@ -176,6 +176,16 @@ func TestOneSided(t *testing.T) {
 	if got := strings.Join(oneSided(p, B, H), "; "); got != "icon (− only); tap (− only); span (+ only)" {
 		t.Errorf("got %q, want icon and tap", got)
 	}
+	// a name one row shows in an attribute's braces and its partner leaves out of the same attribute (PR 291)
+	B = mk("base", []string{"<Link href={i.href} aria-label={`${act(i)}: ${says(i)}`}>{act(i)}</Link>"})
+	H = mk("head", []string{"<Link href={i.href} aria-label={`${act(i)}: ${inboxRepo(i)} · ${says(i)}`}>{act(i)}</Link>"})
+	p = pairShown{
+		bs: []*Line{{Text: "<Link href={i.href} aria-label={`${act(i)}: ${says(i)}`}> {act(i)}", S: 1, E: 1}},
+		hs: []*Line{{Text: "<Link href={i.href} aria-label={uses inboxRepo, says(i)}> {act(i)}", S: 1, E: 1}},
+	}
+	if got := strings.Join(oneSided(p, B, H), "; "); got != "act in aria-label (− only)" {
+		t.Errorf("got %q, want act in aria-label", got)
+	}
 	if got := namesOnly(`x = "said" + ` + "`${n} ok`"); got != `x = "" + (n)` {
 		t.Errorf("namesOnly: %q", got)
 	}
