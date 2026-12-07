@@ -323,3 +323,26 @@ func TestTemplateNames(t *testing.T) {
 		t.Errorf("a comment's text is no code")
 	}
 }
+
+// #298 installationClients: a repair wrote "…" into a head line over unchanged code; it reads as the base line
+// does. A line over a deleted base line, or over changed code, keeps its own text.
+func TestSameOverSameCode(t *testing.T) {
+	b := []*Line{
+		{Text: "held = empty map of installationId to pending token", S: 470, E: 473},
+		{Text: "init doFetch, tokens, reader", S: 117, E: 124},
+		{Text: "if had cached entry for installationId:", S: 493, E: 493},
+	}
+	h := []*Line{
+		{Text: "held = empty map of … to pending token", S: 470, E: 473},
+		{Text: "init doFetch, reader = null", S: 119, E: 125},
+		{Text: "if had, wait for it:", S: 493, E: 493},
+	}
+	h2b := map[int]int{470: 470, 471: 471, 472: 472, 473: 473, 119: 117, 120: 118, 121: 119, 122: 120, 123: 122, 124: 123, 125: 124}
+	added := map[int]bool{493: true}
+	if n := SameOverSameCode([][2][]*Line{{b, h}}, h2b, added); n != 1 {
+		t.Errorf("want one line set, got %d", n)
+	}
+	eq(t, h[0].Text, "held = empty map of installationId to pending token")
+	eq(t, h[1].Text, "init doFetch, reader = null")
+	eq(t, h[2].Text, "if had, wait for it:")
+}

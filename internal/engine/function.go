@@ -127,6 +127,10 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 	// the repairs and the alignment edit text the check has read: what they changed is read again, as shown
 	copyFixes(r.verify(sides[0].S, sides[0].lv, editedSince(checked[0], sides[0].lv)), sides[1].lv)
 	r.verify(sides[1].S, sides[1].lv, editedSince(checked[1], sides[1].lv))
+	// last: a head line over code the change left alone reads as the base line over it, whatever edited either
+	if k := SameOverSameCode([][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}, h2b, m.Added); k > 0 {
+		r.log("head: %d lines over unchanged code take the base text", k)
+	}
 
 	d := &levels.Data{
 		File: in.File, Fn: in.Name, PR: levels.PR(in.PR), Rule3: b.Rule3, MovedFrom: movedFrom,

@@ -651,3 +651,35 @@ func LostWords(prior, text string) []string {
 	}
 	return out
 }
+
+// SameOverSameCode gives a head line over code the change left alone the text of the base line over that same
+// code: the code reads the same, so a different text would show a change that is not there. It returns how many
+// lines it set.
+func SameOverSameCode(lvls [][2][]*Line, h2b map[int]int, added map[int]bool) int {
+	n := 0
+	for _, pair := range lvls {
+		at := map[[2]int]*Line{}
+		for _, b := range pair[0] {
+			at[[2]int{b.S, b.E}] = b
+		}
+		for _, h := range pair[1] {
+			if h.S < 1 || h.E < h.S {
+				continue
+			}
+			// every code line under it unchanged and in a row in base: nothing deleted between them either
+			s := h2b[h.S]
+			same := s > 0
+			for k := h.S; same && k <= h.E; k++ {
+				same = !added[k] && h2b[k] == s+k-h.S
+			}
+			b := at[[2]int{s, s + h.E - h.S}]
+			if !same || b == nil || b.Text == h.Text {
+				continue
+			}
+			h.Text = b.Text
+			h.Fixed = true
+			n++
+		}
+	}
+	return n
+}
