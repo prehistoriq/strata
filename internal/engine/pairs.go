@@ -90,6 +90,13 @@ func (r *run) checkPairs(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr,
 		}
 		r.Cache.Put(key, found)
 	}
+	// the same text over the same code at another level is the same line: a correction of one is true of each,
+	// and an answer often names only the first
+	was := make([]string, len(items))
+	for i, it := range items {
+		was[i] = it.l.Text
+	}
+	done := map[*Line]bool{}
 	for _, f := range found {
 		if f.Line < 1 || f.Line > len(items) {
 			continue
@@ -97,12 +104,18 @@ func (r *run) checkPairs(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr,
 		it := items[f.Line-1]
 		l := it.l
 		t := strings.TrimSpace(rePairEcho.ReplaceAllString(strings.TrimSpace(f.Text), ""))
-		if t == "" || t == l.Text || l.Fixed || len([]rune(t)) > len([]rune(l.Text))+40 {
+		if t == "" || t == l.Text || l.Fixed || done[l] || len([]rune(t)) > len([]rune(l.Text))+40 {
 			continue
 		}
 		t = PlainWords(t, it.S.ctx)
-		r.log("pairs %s [%d-%d]: %q -> %q (%s)", it.S.tag, l.S, l.E, l.Text, t, f.Why)
-		l.Text, l.Aligned = t, true
+		for i, o := range items {
+			if o.S != it.S || o.l.S != l.S || o.l.E != l.E || was[i] != was[f.Line-1] || o.l.Fixed || done[o.l] {
+				continue
+			}
+			r.log("pairs %s [%d-%d]: %q -> %q (%s)", o.S.tag, o.l.S, o.l.E, o.l.Text, t, f.Why)
+			o.l.Text, o.l.Aligned = t, true
+			done[o.l] = true
+		}
 	}
 }
 

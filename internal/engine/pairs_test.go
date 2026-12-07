@@ -91,3 +91,45 @@ func TestCheckPairsPutsBackWhatStayed(t *testing.T) {
 		t.Errorf("want the pair check answered from the cache, asked %d times", len(a2.pairs))
 	}
 }
+
+// firstFix answers the pair check with a correction of its first head line only.
+type firstFix struct{ fix string }
+
+func (a firstFix) Ask(q string) (string, float64, error) {
+	m := reHeadItem.FindStringSubmatch(q)
+	if m == nil {
+		return "[]", 0, nil
+	}
+	return fmt.Sprintf(`[{"line": %s, "why": "refresh is still there", "text": %q}]`, m[1], a.fix), 0, nil
+}
+
+// The same text over the same code at two levels is one line to a reader: a correction the answer gives for the
+// first is taken for both, else the other level still reads as the removal (ReviewProvider's L2, PR 287).
+func TestCheckPairsFixesEachCopy(t *testing.T) {
+	P, err := prompts.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := model.OpenCache(filepath.Join(t.TempDir(), "cache.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(tag string, code []string) *side {
+		return &side{tag: tag, file: "a.go", lines: code, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: tag, Changed: map[int]bool{2: true}, FnNames: NewNames(nil), FileNames: NewNames(nil)}}
+	}
+	B := mk("base", []string{"func f() {", "\trefresh := load", "}"})
+	H := mk("head", []string{"func f() {", "\trefresh := load; retry := again", "}"})
+	line := func(text string) *Line { return &Line{Text: text, S: 2, E: 2} }
+	var lvls [][2][]*Line
+	for range 2 {
+		lvls = append(lvls, [2][]*Line{{line("refresh = load")}, {line("retry = again")}})
+	}
+	const fix = "refresh = load, retry = again"
+	r := &run{Builder: &Builder{Model: firstFix{fix}, Cache: cache, Prompts: P}, name: "f"}
+	r.checkPairs(lvls, nil, nil, B, H, map[string][2]int{"base": {1, 3}, "head": {1, 3}})
+	for k, p := range lvls {
+		if got := p[1][0].Text; got != fix {
+			t.Errorf("L%d head reads %q, want %q", k+1, got, fix)
+		}
+	}
+}
