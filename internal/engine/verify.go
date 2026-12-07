@@ -5,8 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
+
+// reEcho is the label the prompt puts before a line ("3. L2 [38-71] "), when an answer copies it into the text.
+var reEcho = regexp.MustCompile(`^(?:\d+\.\s*)?L[123]\s*\[\d+-\d+\]\s*`)
 
 // verified is one line the check found false: its number in the prompt, why, and the corrected text.
 type verified struct {
@@ -83,7 +87,7 @@ func (r *run) verify(S *side, lv [3][]*Line) {
 			continue
 		}
 		l := lines[f.Line-1]
-		t := strings.TrimSpace(f.Text)
+		t := strings.TrimSpace(reEcho.ReplaceAllString(strings.TrimSpace(f.Text), ""))
 		if t == "" || t == l.Text || len([]rune(t)) > len([]rune(l.Text))+40 {
 			continue
 		}

@@ -23,7 +23,7 @@ type verifyAsker struct {
 func (a *verifyAsker) Ask(q string) (string, float64, error) {
 	if strings.HasPrefix(q, "You check a summary of code") {
 		a.checked = append(a.checked, q)
-		return `Here: [{"line": 1, "why": "the code passes b, not c", "text": "` + a.fix + `"}]`, 0, nil
+		return `Here: [{"line": 1, "why": "the code passes b, not c", "text": "L3 [4-4] ` + a.fix + `"}]`, 0, nil
 	}
 	return a.phraseAsker.Ask(q)
 }
@@ -59,7 +59,7 @@ func TestVerifyCorrectsAFalseLine(t *testing.T) {
 			got += l.Text + "\n"
 		}
 	}
-	if !strings.Contains(got, "config.scan(a, b)") {
+	if !strings.Contains(got, "config.scan(a, b)") || strings.Contains(got, "L3 [") {
 		t.Errorf("the flagged line kept its false text:\n%s", got)
 	}
 	// the answer is cached: building again asks nothing
