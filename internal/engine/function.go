@@ -174,8 +174,10 @@ var reCallsProblem = regexp.MustCompile(`^calls "([^"]+)\(\.\.\.\)"`)
 
 var (
 	reStaleProblem = regexp.MustCompile(`names "([^"]+)", which only the old version has`)
-	reSpaces       = regexp.MustCompile(`\s{2,}`)
-	reSpaceComma   = regexp.MustCompile(`\s+,|,(?:\s*,)+`)
+	// reCodeName is a name only code writes: a.b, snake_case or camelCase
+	reCodeName   = regexp.MustCompile(`[.\w$]\.[\w$]|_|[a-z0-9][A-Z]`)
+	reSpaces     = regexp.MustCompile(`\s{2,}`)
+	reSpaceComma = regexp.MustCompile(`\s+,|,(?:\s*,)+`)
 )
 
 // dropWord takes word out of text where it stands whole, and tidies the spaces and commas it leaves.
@@ -231,13 +233,14 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 			}
 		}
 	}
-	// stale names, guaranteed on the new version: a name only the old code has leaves the line
+	// stale names, guaranteed on the new version: a code name only the old code has leaves the line
 	for _, ls := range lv {
 		for _, l := range ls {
 			for range 4 {
 				ps := StaleProblems(S.tag, []*Line{l}, []*Line{{S: l.S, E: l.E}}, S.lines, S.ctx.OtherText)
 				m := reStaleProblem.FindStringSubmatch(strings.Join(ps, "\n"))
-				if m == nil {
+				// a plain word ("every minute") may describe the new code too: only a code name is taken out
+				if m == nil || !reCodeName.MatchString(m[1]) {
 					break
 				}
 				l.Text, l.Plain = dropWord(l.Text, m[1]), true

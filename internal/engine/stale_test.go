@@ -78,3 +78,11 @@ func TestDropWord(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestStaleRepairCodeNamesOnly(t *testing.T) {
+	for w, want := range map[string]bool{"repo.name": true, "TOKEN_FOR_MS": true, "inboxRepo": true, "minute": false, "Beta": false} {
+		if got := reCodeName.MatchString(w); got != want {
+			t.Errorf("%s: got %v", w, got)
+		}
+	}
+}
