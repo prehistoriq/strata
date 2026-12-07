@@ -269,13 +269,28 @@ func PlainWords(text string, ctx *Ctx) string {
 
 // EnforceNames is the last guarantee for rule 3 and the spans: a line that still leaves out what changed under it
 // gets the values and names as a code comment.
+//
+// Lines over the same code (the children of one JSX line) share what they show: a name one of them shows, or the
+// comment one of them got, is not added again on its siblings.
 func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
+	shown := map[[2]int]string{}
+	count := map[[2]int]int{}
+	for _, l := range lines {
+		shown[[2]int{l.S, l.E}] += " " + l.Text
+		count[[2]int{l.S, l.E}]++
+	}
 	for _, l := range lines {
 		if l.Fixed {
 			continue
 		}
+		at := [2]int{l.S, l.E}
+		text := shown[at]
+		// a line its siblings name things for is as settled as one with its own comment: a rebuild keeps it
+		if count[at] > 1 {
+			l.Named = true
+		}
 		// changed spans first: the value as it is on this side, no +/−
-		under, missing := MissingSpans(ctx.Lex, ctx.Spans, l.Text, l.S, l.E)
+		under, missing := MissingSpans(ctx.Lex, ctx.Spans, text, l.S, l.E)
 		ks := 1
 		if need >= 2 {
 			ks = 3
@@ -289,7 +304,7 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 					break
 				}
 				for _, t := range sp.need() {
-					if !HasTok(l.Text, t) {
+					if !HasTok(text, t) {
 						tags = append(tags, t)
 					}
 				}
@@ -299,7 +314,7 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 		k := min(need, len(req))
 		var have []string
 		for _, t := range req {
-			if Mentions(l.Text, t) {
+			if Mentions(text, t) {
 				have = append(have, t)
 			}
 		}
@@ -323,6 +338,7 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 		if len(tags) > 0 {
 			l.Text = l.Text + "  # " + strings.Join(tags, ", ")
 			l.Named = true
+			shown[at] += " " + strings.Join(tags, " ")
 		}
 	}
 }

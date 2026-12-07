@@ -56,6 +56,15 @@ func TestNameRules(t *testing.T) {
 	ls := []*Line{{Text: "return all flags", S: 2, E: 2}}
 	EnforceNames(ctx, lines, ls, 1)
 	eq(t, ls[0].Text, "return all flags  # +exportEnabled")
+	// rows over the same code line get the comment once: the first row holds it, its siblings stay as written
+	ls = []*Line{{Text: "<p> \"·\"", S: 2, E: 2}, {Text: "{why(i)}", S: 2, E: 2}, {Text: "<Ago>", S: 2, E: 2}}
+	EnforceNames(ctx, lines, ls, 1)
+	eq(t, []string{ls[0].Text, ls[1].Text, ls[2].Text}, []string{"<p> \"·\"  # +exportEnabled", "{why(i)}", "<Ago>"})
+	eq(t, ls[1].Named && ls[2].Named, true)
+	// a sibling that shows the name settles the others
+	ls = []*Line{{Text: "<p> \"·\"", S: 2, E: 2}, {Text: "json of exportEnabled", S: 2, E: 2}}
+	EnforceNames(ctx, lines, ls, 1)
+	eq(t, ls[0].Text, "<p> \"·\"")
 	eq(t, LiteralsOf(ts.Lexicon, `kind="draft" path === "/status"`).List, []string{"draft", "/status"})
 }
 
