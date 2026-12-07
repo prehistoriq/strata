@@ -112,6 +112,12 @@ func TestOwnSide(t *testing.T) {
 	L := []string{"const { ready, session } = useAuth()", `<div className="x">`, "  <NoticeBanner />", "</div>", "const deadline = Math.min(Date.now() + timeout, requestDeadline)"}
 	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "auth = useAuth()", L, 1, 1), `assigns "auth"`)
 	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "ready, session = useAuth()", L, 1, 1), []string(nil))
+	// #301 PullMiddle: now is the ref's name, not the word "now"
+	Ref := []string{"const latest = {", "  head: pull.head_sha,", "}", "const now = useRef(latest)", "now.current = latest"}
+	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "now = useRef(latest)", Ref, 1, 5), []string(nil))
+	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "latest = {head}", Ref, 1, 5), []string(nil))
+	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "now keeps the head", L, 1, 1), `says "now", which compares`)
+	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "now keeps the head", []string{`const s = "now"`}, 1, 1), `says "now", which compares`)
 	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "<NoticeBanner> without div", L, 2, 4), `compares`)
 	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "<NoticeBanner> no div", L, 2, 4), `has <div>`)
 	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "deadline = min(timeout from now, requestDeadline)", L, 5, 5), []string(nil))

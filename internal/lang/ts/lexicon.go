@@ -32,7 +32,10 @@ var Lexicon = &lang.Lexicon{
 	Quotes:    "\"'",
 	Interp:    regexp.MustCompile(`\$\{([^{}\x60]*)\}`),
 	TopReturn: regexp.MustCompile(`^\s*(return|if)\b`),
-	DropCode:  func(text, _ string) string { return reNewClass.ReplaceAllString(text, "") },
+	// "now" or "new" that the code under the line holds as a name (const now = useRef(…)) is code, not a comparison
+	DropCode: func(text, code string) string {
+		return lang.DropNames(reNewClass.ReplaceAllString(text, ""), js.StripCode(code))
+	},
 
 	IsComment: reComment.MatchString,
 	CommentText: func(line string) string {
