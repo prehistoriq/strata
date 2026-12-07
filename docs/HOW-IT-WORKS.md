@@ -236,7 +236,8 @@ After all retries, the builder applies these repairs in this order:
 
 1. A code-like name that is not in the code becomes plain words. For example, `parseHeaders(a, b)` becomes
    `parse headers of a, b`.
-2. An invented call in `x = f(args)` becomes `x = f of args`.
+2. An invented call, `f(args)` where the code under the line never calls `f`, becomes `f of args`. An object key
+   that the code under the line does not write as a key leaves its `{…}`.
 3. A dropped operator is added as a comment, for example `# !opts.dryRun`.
 4. A changed value or name that the line does not show is added as a comment, for example `# DEFAULT_TIMEOUT`.
 5. In a changed group, one side can show a name that the other side hides. If the unchanged code of both sides
@@ -291,6 +292,9 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    - each function with such an entry, or with an added comment or changed doc comment among the sources, has
      a line under Functions; no line names a function that does not exist,
      and a line that gives a reason ("because", "so that", "to avoid", …) cites the source that states it;
+   - no Functions line says "only", "directly", "just", "simply" or a word like them, which claims that nothing
+     else is there ("only if" and "only when" state a condition and pass). A sentence that still says one after
+     the retry is dropped;
    - the answer has its shape: an "In short:" sentence, at least one theme section under a heading, and no fenced
      code block (these three are its shape problems).
 

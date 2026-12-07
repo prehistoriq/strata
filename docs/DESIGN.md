@@ -75,7 +75,8 @@ The parts that depend on the programming language are in `internal/lang`. Four l
    new language is changed for all, or takes what differs from the lexicon. They are in `internal/engine`:
    - `KeepsOperator` (`ops.go`) finds a line that names a value but drops its operator. It knows `!x`, a check for a
      missing value, and `??`.
-   - `OwnSide` (`rules.go`) checks that a call and an assignment in the text are in the code. It skips `await`.
+   - `OwnSide` (`rules.go`) checks that an assignment in the text is in the code, and `honest.go` that each call
+     (`f(` with no space before the parenthesis) and each object key in `{…}` is in the code under the line.
    - `CodeLikeNames` (`names.go`) finds the code names in a text, to check that they exist. It reads `<Name` as a JSX tag.
 8. Test it: `git strata parse <file>` shows the slots of every function without the model. Each line of code should be
    under a slot. Then build a real change, and read level 3 next to the code.
@@ -111,7 +112,7 @@ but not always easy to read. Each rule catches one kind of misreading:
 | Real names | code-like names exist in the code | turn the name into plain words |
 | Changed names | a line over changed code names what was added or removed, by name new to the function | append `# +name` |
 | Changed spans | a value that changed inside a kept statement (an argument, a field, a modifier) is shown in place, with its key tokens | append the value |
-| Own side | each side describes only its own code: no comparing words; `x = f()` only if the code assigns x and calls f; "return" only over a top-level return | invented call becomes plain words |
+| Own side | each side describes only its own code: no comparing words; `x = …` only if the code assigns x; `f(…)` only if the code under the line calls f; a key in `{…}` only if the code writes it as a key; "return" only over a top-level return | invented call becomes plain words; invented key is dropped |
 | Operators | a name from changed code keeps the operator that gives it meaning: `!x`, `x if defined`, `a ?? b`; a `??` written must exist in the code | append the code form |
 | Other version's values | a line does not show a value only the other version has | — (retry) |
 | Earlier wording | a line rewritten from an earlier build keeps its words | keep the earlier line |
