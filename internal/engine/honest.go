@@ -39,6 +39,9 @@ func plainCode(x *lang.Lexicon, code []string) string {
 	return strings.Join(out, "\n")
 }
 
+// plainLines is code without its comments, as lines.
+func plainLines(x *lang.Lexicon, code []string) []string { return strings.Split(plainCode(x, code), "\n") }
+
 // called reports that the code calls name: name(…), name?.(…), name<T>(…), a tagged template name`…`, or a
 // component <name …>.
 func called(code, name string) bool {
@@ -112,7 +115,7 @@ func honestProblems(x *lang.Lexicon, text string, code []string) []string {
 		problems = append(problems, fmt.Sprintf(`shows "%s: %s", but the code under it does not give %s that value; show the key alone or its real value`, kv[0], kv[1], kv[0]))
 	}
 	for _, fa := range InventedArgs(x, text, code) {
-		problems = append(problems, fmt.Sprintf(`passes "%s" to "%s(…)", but the code under it never does; show only the arguments the code passes`, fa[1], fa[0]))
+		problems = append(problems, fmt.Sprintf(`shows "%s(%s)", but the code under it calls it as %s(%s); write the arguments as the code does, or "…" for the ones left out`, fa[0], fa[1], lastPart(fa[0]), fa[2]))
 	}
 	return problems
 }
@@ -256,63 +259,133 @@ func InventedValues(x *lang.Lexicon, text string, code []string) [][2]string {
 	return out
 }
 
-// codeArgs is the argument text of each call of name in code; a method's receiver counts as an argument, so
-// "join(a, b)" reads [a, b].join("\n") as written.
-func codeArgs(code, name string) []string {
-	var out []string
+// codeArgs is the argument list of each call of name in code, each argument as written.
+func codeArgs(code, name string) [][]string {
+	var out [][]string
 	re := regexp.MustCompile(`(?:^|[^\w$])(` + regexp.QuoteMeta(name) + `)\s*!?\s*(?:\?\.)?\s*(?:<[^()\n]*>)?\s*\(`)
 	for _, m := range re.FindAllStringSubmatchIndex(code, -1) {
-		args := balanced(code[m[1]:], func(c byte) bool { return c == ')' })
-		out = append(out, receiver(code[:m[2]])+" "+args)
+		inner := balanced(code[m[1]:], func(c byte) bool { return c == ')' })
+		args := splitArgs(inner)
+		// a definition, function f(a: T) or f(a: T): R {, lists its parameters by name
+		if reDefBefore.MatchString(code[:m[2]]) || reDefAfter.MatchString(code[min(m[1]+len(inner)+1, len(code)):]) {
+			for reTypeArgs.MatchString(inner) {
+				inner = reTypeArgs.ReplaceAllString(inner, "")
+			}
+			args = splitArgs(inner)
+			for i, a := range args {
+				args[i] = strings.TrimSpace(reParamRest.ReplaceAllString(a, ""))
+			}
+		}
+		out = append(out, args)
 	}
 	return out
 }
 
-// receiver is the expression before ".name" at the end of s: a chain of names, calls and bracketed parts, or ""
-// when s does not end in ".".
-func receiver(s string) string {
-	switch {
-	case strings.HasSuffix(s, "?."):
-		s = s[:len(s)-2]
-	case strings.HasSuffix(s, "."):
-		s = s[:len(s)-1]
-	default:
-		return ""
-	}
-	isName := func(c byte) bool {
-		return c == '_' || c == '$' || c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'z'
-	}
-	i := len(s) - 1
-	for i >= 0 {
-		switch c := s[i]; {
-		case c == ')' || c == ']':
-			depth := 0
-			for ; i >= 0; i-- {
-				if s[i] == ')' || s[i] == ']' {
-					depth++
-				} else if s[i] == '(' || s[i] == '[' {
-					if depth--; depth == 0 {
-						break
-					}
-				}
-			}
-			i--
-		case isName(c) || c == '.' || c == '!' || c == '?':
-			i--
-		default:
-			return s[i+1:]
+var (
+	reDefBefore = regexp.MustCompile(`(?:^|[^\w$])function\s*\*?\s*$`)
+	reDefAfter  = regexp.MustCompile(`^\s*(?::\s*[^{=;\n]+)?\{`)
+	reTypeArgs  = regexp.MustCompile(`<[^<>()]*>`)
+	reParamRest = regexp.MustCompile(`(?s)\??\s*[:=].*$`)
+)
+
+// splitArgs is an argument list split at its top-level commas; "" is no arguments.
+func splitArgs(s string) []string {
+	var out []string
+	for {
+		a := balanced(s, func(c byte) bool { return c == ',' })
+		if t := strings.TrimSpace(a); t != "" || len(a) < len(s) {
+			out = append(out, t)
 		}
+		if len(a) >= len(s) {
+			return out
+		}
+		s = s[len(a)+1:]
 	}
-	return s[max(i+1, 0):]
 }
 
-// InventedArgs is the arguments a line gives a real call that no call of it in the code under the line passes:
-// "notifySubject(repo, owner)" over code that calls notifySubject(line). Only an argument written as a name is
-// checked; "f(the user's line)" describes, and passes.
-func InventedArgs(x *lang.Lexicon, text string, code []string) [][2]string {
-	t := reTextQuoted.ReplaceAllString(text, `""`)
+var (
+	reArgSpace = regexp.MustCompile(`\s+`)
+	reArgAs    = regexp.MustCompile(`\s+as\s+[\w$.<>\[\]|" ]+$`)
+)
+
+// argForm is an argument as compared: no white space, one kind of quote, no trailing comma, no "as T".
+func argForm(a string) string {
+	a = reArgAs.ReplaceAllString(strings.TrimSpace(a), "")
+	a = reNonNull.ReplaceAllString(a, "$1$2")
+	a = strings.ReplaceAll(reArgSpace.ReplaceAllString(a, ""), "'", `"`)
+	a = strings.ReplaceAll(a, ",}", "}")
+	return strings.ReplaceAll(a, ",]", "]")
+}
+
+var (
+	reNonNull   = regexp.MustCompile(`([\w$)\]])!($|[.\[(])`)
+	reTplHole   = regexp.MustCompile(`\$\{([^{}]*)\}`)
+	reOneString = regexp.MustCompile("^(?:\"[^\"]*\"|'[^']*'|`[^`]*`)$")
+)
+
+// bareForm is a string argument as a line may write it without its quotes: "PUT" as PUT, `v-${go.sha}` as v-go.sha.
+func bareForm(a string) string {
+	a = strings.TrimSpace(a)
+	if !reOneString.MatchString(a) {
+		return ""
+	}
+	return reTplHole.ReplaceAllString(a[1:len(a)-1], "$1")
+}
+
+func isElided(a string) bool { a = strings.TrimSpace(a); return a == "…" || a == "..." }
+
+// reWordsArg is an argument written in words: two names side by side, which code writes only after a keyword
+var (
+	reWordsArg = regexp.MustCompile(`(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s+[A-Za-z_$]`)
+	argKeyword = lang.Words("new", "typeof", "await", "void", "as", "instanceof", "in", "of", "keyof", "yield", "delete")
+)
+
+// argFits reports that one argument a line shows stands for the code's: as the code writes it, or in words whose
+// names of the function are all in that argument ("timeout from now" for Date.now() + timeout).
+func argFits(shown, code, fn string) bool {
+	if argForm(shown) == argForm(code) || bareForm(code) != "" && argForm(shown) == argForm(bareForm(code)) {
+		return true
+	}
+	t := reTextQuoted.ReplaceAllString(shown, `""`)
+	m := reWordsArg.FindStringSubmatch(t)
+	if m == nil || argKeyword[m[1]] {
+		return false
+	}
+	have, all := codeWords(code), codeWords(fn)
+	for _, w := range reIdentWord.FindAllString(t, -1) {
+		if lw := strings.ToLower(w); HasTok(all, lw) && !HasTok(have, lw) {
+			return false
+		}
+	}
+	return true
+}
+
+var reIdentWord = regexp.MustCompile(`[A-Za-z_$][\w$]*`)
+
+// argsMatch reports that the arguments a line shows are the code's, in order: each one fits its argument, or is
+// "…" for one or more of them.
+func argsMatch(shown, code []string, fn string) bool {
+	if len(shown) == 0 {
+		return len(code) == 0
+	}
+	if isElided(shown[0]) {
+		for k := 1; k <= len(code); k++ {
+			if argsMatch(shown[1:], code[k:], fn) {
+				return true
+			}
+		}
+		return false
+	}
+	return len(code) > 0 && argFits(shown[0], code[0], fn) && argsMatch(shown[1:], code[1:], fn)
+}
+
+// InventedArgs is the calls a line shows with arguments no call of it in the code under the line passes, as
+// [call, shown arguments, the code's arguments]: "setGo(sha)" over setGo({ sha }), "ago(d, tz)" over
+// ago(d, now, tz). A call shows its arguments as the code writes them, or "…" in place of some or all of them.
+func InventedArgs(x *lang.Lexicon, text string, code []string) [][3]string {
+	t := reTextQuoted.ReplaceAllStringFunc(text, func(q string) string { return strings.Repeat("\x00", len(q)) })
 	plain := plainCode(x, code)
-	var out [][2]string
+	var out [][3]string
 	for _, m := range reTextCall.FindAllStringSubmatchIndex(t, -1) {
 		name := lastPart(strings.ReplaceAll(t[m[2]:m[3]], "?.", "."))
 		if name == "" || pseudoWords[strings.ToLower(name)] || x.Keywords[name] {
@@ -322,21 +395,20 @@ func InventedArgs(x *lang.Lexicon, text string, code []string) [][2]string {
 		if len(calls) == 0 {
 			continue // InventedCalls names the call
 		}
-		for _, a := range strings.Split(balanced(t[m[1]:], func(c byte) bool { return c == ')' }), ",") {
-			a = strings.TrimSpace(a)
-			if !reCodeRef.MatchString(a) || x.Keywords[a] {
-				continue
+		inner := balanced(t[m[1]:], func(c byte) bool { return c == ')' })
+		if m[1]+len(inner) >= len(t) {
+			continue // no closing ")": not a call as code writes one
+		}
+		shown := splitArgs(text[m[1] : m[1]+len(inner)])
+		ok := false
+		for _, ca := range calls {
+			if argsMatch(shown, ca, plain) {
+				ok = true
+				break
 			}
-			found := false
-			for _, ca := range calls {
-				if hasRef(ca, a) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				out = append(out, [2]string{t[m[2]:m[3]], a})
-			}
+		}
+		if !ok {
+			out = append(out, [3]string{text[m[2]:m[3]], text[m[1] : m[1]+len(inner)], strings.Join(calls[0], ", ")})
 		}
 	}
 	return out
@@ -344,7 +416,7 @@ func InventedArgs(x *lang.Lexicon, text string, code []string) [][2]string {
 
 var (
 	reValueProblem = regexp.MustCompile(`^shows "([^"]+): ([^"]+)",`)
-	reArgProblem   = regexp.MustCompile(`^passes "([^"]+)" to "([^"]+)\(`)
+	reArgProblem   = regexp.MustCompile(`^shows "([^"(]+)\((.*)\)", but the code under it calls it as `)
 )
 
 // dropValue writes key: value as the bare key, as the code's own key: "{username: repo}" becomes "{username}".
@@ -353,23 +425,22 @@ func dropValue(text, key, value string) string {
 	return re.ReplaceAllString(text, "${1}"+key+"${2}")
 }
 
-// dropArg takes arg out of the arguments of the call fn in text; a call left with none shows "…".
-func dropArg(text, fn, arg string) string {
-	re := regexp.MustCompile(regexp.QuoteMeta(fn) + `\(`)
-	loc := re.FindStringIndex(text)
-	if loc == nil {
-		return text
-	}
-	inner := balanced(text[loc[1]:], func(c byte) bool { return c == ')' })
-	var keep []string
-	for _, a := range strings.Split(inner, ",") {
-		if strings.TrimSpace(a) != arg {
-			keep = append(keep, strings.TrimSpace(a))
+// elideArgs writes the call fn(args) in text with the arguments that fit the code's, in order, and "…" for the rest:
+// "fail(400)" over fail(400, message) becomes "fail(400, …)", "setGo(sha)" over setGo({ sha }) "setGo(…)".
+func elideArgs(text, fn, args string, code []string) string {
+	shown, fnCode := splitArgs(args), strings.Join(code, "\n")
+	best := []string{"…"}
+	for _, ca := range codeArgs(fnCode, lastPart(strings.ReplaceAll(fn, "?.", "."))) {
+		var keep []string
+		for i := 0; i < len(shown) && i < len(ca) && argFits(shown[i], ca[i], fnCode); i++ {
+			keep = append(keep, shown[i])
+		}
+		if len(keep) < len(ca) {
+			keep = append(keep, "…")
+		}
+		if len(keep) > len(best) || len(keep) == len(best) && keep[len(keep)-1] != "…" {
+			best = keep
 		}
 	}
-	args := strings.Join(keep, ", ")
-	if args == "" {
-		args = "…"
-	}
-	return text[:loc[1]] + args + text[loc[1]+len(inner):]
+	return strings.Replace(text, fn+"("+args+")", fn+"("+strings.Join(best, ", ")+")", 1)
 }

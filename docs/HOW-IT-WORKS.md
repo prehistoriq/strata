@@ -238,8 +238,10 @@ After all retries, the builder applies these repairs in this order:
    `parse headers of a, b`.
 2. An invented call, `f(args)` where the code under the line never calls `f`, becomes `f of args`. An object key
    that the code under the line does not write as a key leaves its `{…}`. A `key: value` whose value the code
-   never gives that key becomes the bare key, and an argument that no call of `f` passes leaves `f(…)`; a call left
-   with no arguments reads `f(…)`.
+   never gives that key becomes the bare key. A call whose arguments are not a call of `f` in the code keeps the
+   leading ones that are and shows `…` for the rest: `fail(400)` over `fail(400, message)` reads `fail(400, …)`, and
+   `setGo(sha)` over `setGo({ sha })` reads `setGo(…)`. An argument matches when it is written as the code writes
+   it (a string may drop its quotes, a template its `${}`), or in words whose names are all in that argument.
 3. A dropped operator is added as a comment, for example `# !opts.dryRun`.
 4. A changed value or name that the line does not show is added as a comment, for example `# DEFAULT_TIMEOUT`.
 5. In a changed group, one side can show a name that the other side hides. If the unchanged code of both sides

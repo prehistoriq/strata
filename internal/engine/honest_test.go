@@ -86,23 +86,43 @@ func TestInventedArgs(t *testing.T) {
 		"    subject: `[${first.repo.owner}/${first.repo.name}] ${notifySubject(line)}`,",
 		"  }",
 	}
-	eq(t, InventedArgs(ts.Lexicon, "return notifySubject(repo, owner), line as mail", code), [][2]string{{"notifySubject", "repo"}, {"notifySubject", "owner"}})
-	eq(t, InventedArgs(ts.Lexicon, "subject = repo, then notifySubject(line)", code), [][2]string(nil))
-	eq(t, InventedArgs(ts.Lexicon, "line, url = lineOf(rows, the public url)", code), [][2]string(nil))
-	eq(t, InventedArgs(ts.Lexicon, "line, url = lineOf(rows)", code), [][2]string(nil))
-	eq(t, dropArg("return notifySubject(repo, owner), line", "notifySubject", "repo"), "return notifySubject(owner), line")
-	eq(t, dropArg("return notifySubject(owner), line", "notifySubject", "owner"), "return notifySubject(…), line")
+	eq(t, InventedArgs(ts.Lexicon, "return notifySubject(repo, owner), line as mail", code), [][3]string{{"notifySubject", "repo, owner", "line"}})
+	eq(t, InventedArgs(ts.Lexicon, "subject = repo, then notifySubject(line)", code), [][3]string(nil))
+	eq(t, InventedArgs(ts.Lexicon, "line, url = lineOf(rows, …)", code), [][3]string(nil))
+	eq(t, InventedArgs(ts.Lexicon, "line, url = lineOf(…)", code), [][3]string(nil))
+	// words may stand for an argument they describe; a left-out one is not the code's call
+	eq(t, InventedArgs(ts.Lexicon, "line, url = lineOf(rows, the public url)", code), [][3]string(nil))
+	eq(t, InventedArgs(ts.Lexicon, "line, url = lineOf(the public url, rows)", code), [][3]string{{"lineOf", "the public url, rows", "rows, publicUrl"}})
+	eq(t, InventedArgs(ts.Lexicon, "line, url = lineOf(rows)", code), [][3]string{{"lineOf", "rows", "rows, publicUrl"}})
+	eq(t, elideArgs("return notifySubject(repo, owner), line", "notifySubject", "repo, owner", code), "return notifySubject(…), line")
+	eq(t, elideArgs("lineOf(rows)", "lineOf", "rows", code), "lineOf(rows, …)")
 }
 
-func TestInventedArgsReceiver(t *testing.T) {
-	// #291 emailOf: the lines are joined as a method of the array
-	code := []string{"  const text = [", "    headline,", "    facts,", "    `${actOf(first)}: ${url}`,", "  ].join(\"\\n\")"}
-	eq(t, InventedArgs(ts.Lexicon, "text = join(headline, facts, act)", code), [][2]string(nil))
-	eq(t, InventedArgs(ts.Lexicon, "text = join(headline, owner)", code), [][2]string{{"join", "owner"}})
-	eq(t, receiver("x = rows.map((r) => r.id)."), "rows.map((r) => r.id)")
-	eq(t, receiver("x = a?."), "a")
-	eq(t, receiver("x = f("), "")
-	// a camelCase part names its word; a longer word does not
-	eq(t, hasRef("actOf(first)", "act"), true)
-	eq(t, hasRef("repository", "repo"), false)
+func TestInventedArgsShape(t *testing.T) {
+	// the audit's calls: each shows other arguments than the code passes
+	code := []string{
+		"  const pasted = usePasted(params.get(\"state\") === \"picture\")",
+		"  const now = useRef(latest)",
+		"  onAt={(sha) => setGo({ sha })}",
+		"  <time>{ago(d, now ?? Date.now(), tz)}</time>",
+		"  const run = to && runs.find((r) => r.id === to.run)",
+		"  const [signed, setSigned] = useState<Record<string, string>>()",
+		"  document.getElementById(`v-${go.sha}`)",
+		"  const heart = react('PUT', \"heart\")",
+		"  const repo = repoLabel(rows[0]!.repo)",
+		"  function request(token: string | null, path?: string): Promise<R> {",
+		"  async function graphql(token: string, vars: Record<string, unknown>) {",
+	}
+	bad := []string{`usePasted("picture")`, "useRef(latest, choose = setChosen)", "setGo(sha)", "ago(d, tz)", "runs.find(to.run)", "useState(signed urls by key)"}
+	for _, b := range bad {
+		if len(InventedArgs(ts.Lexicon, b, code)) != 1 {
+			t.Errorf("%s: want one invented call", b)
+		}
+	}
+	eq(t, elideArgs("x = ago(d, tz)", "ago", "d, tz", code), "x = ago(d, …)")
+	good := []string{`usePasted(params.get('state') === 'picture')`, "useRef(latest)", "setGo({sha})", "ago(d, …, tz)", "ago(…)", "runs.find(…)", "useState()", "pasted = usePasted(…)",
+		"getElementById(v-go.sha)", "react(PUT, heart)", "repoLabel(rows[0].repo)", "request(token, path)", "graphql(token, vars)"}
+	for _, g := range good {
+		eq(t, InventedArgs(ts.Lexicon, g, code), [][3]string(nil))
+	}
 }

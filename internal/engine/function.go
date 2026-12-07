@@ -218,7 +218,7 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 					continue
 				}
 				if k := reArgProblem.FindStringSubmatch(p); k != nil {
-					l.Text, l.Plain = dropArg(l.Text, k[2], k[1]), true
+					l.Text, l.Plain = elideArgs(l.Text, k[1], k[2], plainLines(S.ctx.Lex, slice(S.lines, l.S, l.E))), true
 					continue
 				}
 				m := reCallsProblem.FindStringSubmatch(p)
