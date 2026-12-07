@@ -92,6 +92,8 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 		S  *side
 		lv [3][]*Line
 	}{{BS, [3][]*Line{b1, b2, b3}}, {H, [3][]*Line{h1, h2, h3}}}
+	r.verify(sides[0].S, sides[0].lv)
+	r.verify(sides[1].S, sides[1].lv)
 	r.repair(sides[0].S, sides[0].lv)
 	r.repair(sides[1].S, sides[1].lv)
 
@@ -428,6 +430,7 @@ func (r *run) buildOneSided(in Input, bfn, hfn *lang.Fn) (*levels.Data, error) {
 	l3 := asLevel(slots)
 	l2 := r.rewrite(S, l3, max(6, jsRound(float64(len(l3))*0.55)), "P3", nil, 70)
 	l1 := r.rewrite(S, l2, max(4, jsRound(float64(len(l2))*0.45)), "P2", nil, 56)
+	r.verify(S, [3][]*Line{l1, l2, l3})
 	r.repair(S, [3][]*Line{l1, l2, l3})
 	for _, ls := range [][]*Line{l1, l2, l3} {
 		for _, l := range ls {

@@ -104,7 +104,9 @@ barely compresses. Anchoring on the syntax tree keeps the levels code-shaped and
 
 Every model answer is checked. A failed check goes back to the model with the reason (up to 5 tries); a check that
 still fails at the end is repaired deterministically, so the build always finishes. A repair keeps the line honest,
-but not always easy to read. Each rule catches one kind of misreading:
+but not always easy to read. Before the repairs, one more request per side reads every line against its code and
+corrects the ones whose meaning is false (a child shown as a sibling, a condition on the wrong branch, a value the
+code does not have), which no rule on names can see. Each rule catches one kind of misreading:
 
 | Rule | Checks | Repair if the model fails |
 |---|---|---|

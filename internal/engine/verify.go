@@ -1,0 +1,85 @@
+package engine
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// verified is one line the check found false: its number in the prompt, why, and the corrected text.
+type verified struct {
+	Line int    `json:"line"`
+	Why  string `json:"why"`
+	Text string `json:"text"`
+}
+
+// verify asks the model to read every line it wrote on this side, at all three levels, against the code under
+// it, and takes the smallest correction for each line it finds false: other arguments than the code passes, a
+// thing shown inside what the code has beside it, a condition on the wrong branch, a value the code does not
+// have. A line copied from the other side or kept from an earlier build is left alone; the repairs run after,
+// so a correction still holds to the rules on names and calls.
+func (r *run) verify(S *side, lv [3][]*Line) {
+	var lines []*Line
+	var shown []string
+	lo, hi := 0, 0
+	for k, ls := range lv {
+		for _, l := range ls {
+			if l.Fixed || l.Frozen || l.S < 1 || strings.TrimSpace(l.Text) == "" {
+				continue
+			}
+			lines = append(lines, l)
+			shown = append(shown, fmt.Sprintf("%d. L%d [%d-%d] %s%s", len(lines), k+1, l.S, l.E, strings.Repeat("  ", l.Indent), l.Text))
+			if lo == 0 || l.S < lo {
+				lo = l.S
+			}
+			hi = max(hi, l.E)
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	var code []string
+	for n := lo; n <= hi && n <= len(S.lines); n++ {
+		code = append(code, fmt.Sprintf("%d: %s", n, S.lines[n-1]))
+	}
+	head := strings.NewReplacer("{NAME}", r.name, "{FILE}", S.file).Replace(r.Prompts.Verify)
+	prompt := head + "\n\nThe code:\n" + strings.Join(code, "\n") + "\n\nThe summary lines (level, the code lines under it, the text):\n" + strings.Join(shown, "\n")
+	h := sha256.Sum256([]byte(prompt))
+	key := r.sideKey(S, "verify", hex.EncodeToString(h[:]))
+
+	var found []verified
+	if v, ok := r.Cache.Get(key); ok && json.Unmarshal(v, &found) == nil {
+		r.stats.Cached++
+	} else {
+		ans, err := r.ask(prompt)
+		if err != nil {
+			r.log("verify %s: %v", S.tag, err)
+			return
+		}
+		raw, ok := FirstJSON(ans, '[', ']')
+		if !ok {
+			r.log("verify %s: no JSON in the answer", S.tag)
+			return
+		}
+		b, _ := json.Marshal(raw)
+		if json.Unmarshal(b, &found) != nil {
+			r.log("verify %s: the answer is not a list of lines", S.tag)
+			return
+		}
+		r.Cache.Put(key, found)
+	}
+	for _, f := range found {
+		if f.Line < 1 || f.Line > len(lines) {
+			continue
+		}
+		l := lines[f.Line-1]
+		t := strings.TrimSpace(f.Text)
+		if t == "" || t == l.Text || len([]rune(t)) > len([]rune(l.Text))+40 {
+			continue
+		}
+		r.log("verify %s [%d-%d]: %q -> %q (%s)", S.tag, l.S, l.E, l.Text, t, f.Why)
+		l.Text = t
+	}
+}

@@ -101,6 +101,9 @@ func TestBaseWordProblemsNamesEveryLineOfASplit(t *testing.T) {
 	}
 }
 
+// isVerify is the check of every line against its code, which these tests answer with "all true".
+func isVerify(q string) bool { return strings.HasPrefix(q, "You check a summary of code") }
+
 // scriptAsker gives its answers in turn, then fails.
 type scriptAsker struct {
 	answers []string
@@ -108,6 +111,9 @@ type scriptAsker struct {
 }
 
 func (a *scriptAsker) Ask(q string) (string, float64, error) {
+	if isVerify(q) {
+		return "[]", 0, nil
+	}
 	a.prompts = append(a.prompts, q)
 	if len(a.prompts) > len(a.answers) {
 		return "", 0, errors.New("timed out")

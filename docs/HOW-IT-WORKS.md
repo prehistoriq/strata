@@ -230,9 +230,17 @@ Then the builder checks the text of each line with the rules (section 5).
 If an answer breaks a rule, the builder sends the problems back to the model. If the last answer still breaks a
 rule, the builder keeps the best answer and repairs it (section 4.6).
 
-### 4.6 Repair the problems that stay
+### 4.6 Check the meaning, then repair the problems that stay
 
-After all retries, the builder applies these repairs in this order:
+The rules check names, calls and keys, but not meaning. A line can name only real code and still say something
+false: `<time> with text, tip` where `tip` comes after `</time>`, or `else false` over `: ""`. So when every level
+is written, the builder sends the model one more request for each side of the function. The request has the code
+and every line the model wrote for that side, at all three levels, with the code lines under each line. The model
+answers with the lines that are false and a corrected text for each, changed in as few words as make it true. A line
+that only leaves something out is not false. The builder takes each correction, logs it, and caches the answer. A
+line copied from the other side, or kept from an earlier build, is not checked again.
+
+Then the builder applies these repairs in this order, to the corrected lines as to all others:
 
 1. A code-like name that is not in the code becomes plain words. For example, `parseHeaders(a, b)` becomes
    `parse headers of a, b`.

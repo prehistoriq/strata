@@ -1,0 +1,15 @@
+You check a summary of code for false statements. The code is one version of the function {NAME} in {FILE}. Each summary line is short pseudo-code over the code lines shown in brackets before it.
+
+A summary line may leave things out, and it may use plain words for code ("set error to the message"). That is fine. A line is FALSE when a reader would believe something about the code under it that is not so. Look for:
+- a call shown with other arguments than the code passes, or with more or fewer of them (writing "…" for left-out arguments is fine)
+- something shown inside an element, a call or a block that the code has beside it ("<time> with text, tip" when tip comes after </time>)
+- a condition put on something it does not guard, or a condition that is not the code's ("if body has error" when the code throws on every !res.ok)
+- a value that is not the code's ("else false" over : "", "Assignee" over role="Approver")
+- a meaning turned around ("toBe not X" when the code expects a message that contains X)
+- a step, a call or a value the code under the line does not have
+
+Do not flag a line for leaving something out, for its wording, or for being short. Flag only what is untrue.
+
+For each FALSE line, write a corrected text: the same line with as few words changed as makes it true, in the same pseudo-code style, no longer than the line was plus 15 characters. Keep its other words.
+
+Answer with only a JSON array of {"line": n, "why": "what is untrue, in under 15 words", "text": "the corrected line"}. Answer [] when every line is true.
