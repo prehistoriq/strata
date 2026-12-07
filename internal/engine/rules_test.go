@@ -279,7 +279,7 @@ func TestAlignWording(t *testing.T) {
 	d := &levels.Data{Hunks: []levels.Hunk{{Os: 5, Oc: 0, Ns: 5, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 4: 4, 6: 5, 7: 6}, P2B: levels.IntMap{}}
 	done := AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, below, base, head)
 	eq(t, b[0].Text, "store active with id, payload, cursor, startedAt")
-	eq(t, h[0].Text, "store active with id, payload, startedAt, owners, cursor")
+	eq(t, h[0].Text, "store active with id, payload, cursor, startedAt, owners")
 	eq(t, len(done), 2)
 
 	base = []string{"", "await this.queue.TASKS.add({ id, params })", "cursor = (cursor + 1) % 4"}
@@ -317,6 +317,30 @@ func TestAlignWording(t *testing.T) {
 	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
 	eq(t, b[0].Text, "<Link href={i.href}> {says(i)}")
 	eq(t, h[0].Text, "<Link href={i.href}> inboxRepo(i), {says(i)}")
+
+	// #291 discordPersonal: a key both returns hold stays on the head return, in its place
+	base = []string{"", "return {", `  username: "Prehistoriq",`, "  content: `${line}`,", "  allowed_mentions: { parse: [] },", "}"}
+	head = []string{"", "return {", `  username: "Prehistoriq",`, "  content: `${repo} ${line}`,", "  allowed_mentions: { parse: [] },", "}"}
+	b = []*Line{L(0, "return message {username, content, allowed_mentions}", 2, 6)}
+	h = []*Line{L(0, "return {content with repo, allowed_mentions}", 2, 6)}
+	d = &levels.Data{Hunks: []levels.Hunk{{Os: 4, Oc: 1, Ns: 4, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 5: 5, 6: 6}, P2B: levels.IntMap{4: 4}}
+	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
+	eq(t, h[0].Text, "return {username, content with repo, allowed_mentions}")
+
+	// #291 emailOf: a value both returns list stays at the end of the head's list
+	base = []string{"", "return {", "  to,", "  subject: notifySubject(line),", "  html,", "  text,", "  headers: mailHeaders(offUrl),", "}"}
+	head = []string{"", "return {", "  to,", "  subject: `${repo} ${notifySubject(line)}`,", "  html,", "  text,", "  headers: mailHeaders(offUrl),", "}"}
+	b = []*Line{L(0, "return to, notifySubject(line), html, text, headers", 2, 8)}
+	h = []*Line{L(0, "return to, notifySubject(line) of repo, html, text", 2, 8)}
+	d = &levels.Data{Hunks: []levels.Hunk{{Os: 4, Oc: 1, Ns: 4, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 5: 5, 6: 6, 7: 7, 8: 8}, P2B: levels.IntMap{4: 4}}
+	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
+	eq(t, h[0].Text, "return to, notifySubject(line) of repo, html, text, headers")
+
+	// a return the other side does not name it on gets no name added
+	b = []*Line{L(0, "build mail with headers", 2, 8)}
+	h = []*Line{L(0, "return to, notifySubject(line) of repo, html, text", 2, 8)}
+	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
+	eq(t, h[0].Text, "return to, notifySubject(line) of repo, html, text")
 	_ = diff.Same
 }
 

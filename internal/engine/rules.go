@@ -359,6 +359,58 @@ func insertAfterLike(to, from, w string) (string, bool) {
 	return to[:j] + " " + w + to[j:], true
 }
 
+var reListName = regexp.MustCompile(`[A-Za-z_$][\w$.]*`)
+
+// insertInList puts w into a list the line shows next to the name it sits by on the other side: "username" from
+// "{username, content}" goes before "content" in "{content with repo}", and "headers" from "html, text, headers"
+// after "text" in "html, text". It reports false when the neighbour is not in the line once, as a list item.
+func insertInList(to, from, w string) (string, bool) {
+	names := reListName.FindAllStringIndex(from, -1)
+	at := -1
+	for k, m := range names {
+		if from[m[0]:m[1]] == w {
+			at = k
+		}
+	}
+	if at < 0 {
+		return "", false
+	}
+	once := func(n string) []int {
+		locs := regexp.MustCompile(`(^|[^\w$.])(`+regexp.QuoteMeta(n)+`)([^\w$(]|$)`).FindAllStringSubmatchIndex(to, -1)
+		if len(locs) != 1 {
+			return nil
+		}
+		return locs[0][4:6]
+	}
+	opens := func(s string) bool {
+		s = strings.TrimRight(s, " ")
+		return s != "" && strings.ContainsAny(s[len(s)-1:], "{([,")
+	}
+	closes := func(s string) bool {
+		s = strings.TrimLeft(s, " ")
+		return s == "" || strings.ContainsAny(s[:1], ",})]")
+	}
+	// the name right after w, when a comma parts them and it is a whole item in both lists: w goes before it
+	if at+1 < len(names) {
+		m := names[at+1]
+		if gap := strings.TrimSpace(from[names[at][1]:m[0]]); gap == "," && closes(from[m[1]:]) {
+			if loc := once(from[m[0]:m[1]]); loc != nil && opens(to[:loc[0]]) {
+				return to[:loc[0]] + w + ", " + to[loc[0]:], true
+			}
+		}
+	}
+	// the name right before w: w goes after it, when a list goes on there
+	if at > 0 {
+		m := names[at-1]
+		if gap := strings.TrimSpace(from[m[1]:names[at][0]]); gap == "," && opens(from[:m[0]]) {
+			if loc := once(from[m[0]:m[1]]); loc != nil && closes(to[loc[1]:]) {
+				return to[:loc[1]] + ", " + w + to[loc[1]:], true
+			}
+		}
+	}
+	return "", false
+}
+
 // AlignWording is part of "a difference in wording must be a difference in code". For each changed group of a
 // level, a name that one side's text shows and the other's does not, while the code under both sides has it, is
 // added to the other side's line (the one whose code holds it). It returns the additions, as "side level: name".
@@ -481,10 +533,15 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 					if !ok {
 						continue
 					}
-					// a return or throw line names values, not steps: adding a name there would claim it is returned
+					// a return or throw line names values, not steps: adding a name there would claim it is returned,
+					// unless the other side's return names it too, over the same unchanged code
+					fromRet := false
+					for _, f := range dir.from {
+						fromRet = fromRet || reRetThrow.MatchString(f.Text) && wordsIn(f.Text)[w]
+					}
 					var l *Line
 					for _, x := range dir.to {
-						if x.AlignedBefore || reRetThrow.MatchString(x.Text) {
+						if x.AlignedBefore || reRetThrow.MatchString(x.Text) && !fromRet {
 							continue
 						}
 						under := codeOf(strings.Join(slice(dir.toLines, x.S, x.E), "\n"))
@@ -497,6 +554,8 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 						continue
 					}
 					if t, ok := insertAfterLike(l.Text, texts(dir.from), w); ok {
+						l.Text = t
+					} else if t, ok := insertInList(l.Text, texts(dir.from), w); ok {
 						l.Text = t
 					} else {
 						m := reTailParts.FindStringSubmatch(l.Text)
