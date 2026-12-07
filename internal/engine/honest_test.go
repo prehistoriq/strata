@@ -150,13 +150,17 @@ func TestRepairElidesArgsHoldingAKey(t *testing.T) {
 
 func TestFixedAttrValues(t *testing.T) {
 	code := []string{"<time", "  className={className ? `k-ago ${className}` : \"k-ago\"}", "  dateTime={d.toISOString()}", ">"}
-	eq(t, FixedAttrValues(`<time className="k-ago"> ago(d)`, code), [][3]string{{"className", `"k-ago"`, "className ? `k-ago ${className}` : \"k-ago\""}})
-	eq(t, FixedAttrValues(`<time className=["k-ago"]> ago(d)`, code), [][3]string{{"className", `["k-ago"]`, "className ? `k-ago ${className}` : \"k-ago\""}})
+	eq(t, FixedAttrValues(ts.Lexicon, `<time className="k-ago"> ago(d)`, code), [][3]string{{"className", `"k-ago"`, "className ? `k-ago ${className}` : \"k-ago\""}})
+	eq(t, FixedAttrValues(ts.Lexicon, `<time className=["k-ago"]> ago(d)`, code), [][3]string{{"className", `["k-ago"]`, "className ? `k-ago ${className}` : \"k-ago\""}})
 	// the value the code writes, as a string or a constant template, is the value shown
-	eq(t, len(FixedAttrValues(`<time className="k-ago">`, []string{`<time className="k-ago">`})), 0)
-	eq(t, len(FixedAttrValues(`<time className="k-ago">`, []string{"<time className={`k-ago`}>"})), 0)
+	eq(t, len(FixedAttrValues(ts.Lexicon, `<time className="k-ago">`, []string{`<time className="k-ago">`})), 0)
+	eq(t, len(FixedAttrValues(ts.Lexicon, `<time className="k-ago">`, []string{"<time className={`k-ago`}>"})), 0)
 	// an attribute the code does not write is for other checks
-	eq(t, len(FixedAttrValues(`<time title="x">`, code)), 0)
+	eq(t, len(FixedAttrValues(ts.Lexicon, `<time title="x">`, code)), 0)
+	// #302 PullTop: a word from a string in the value is no value the code gives
+	top := []string{"<Top", "  faces={", "    <>", `      {none && <span className="hx-face-none">No one assigned</span>}`, "      {reviewers.map((r) => <Face r={r} />)}", "    </>", "  }", "  note={said || undefined}", "/>"}
+	eq(t, FixedAttrValues(ts.Lexicon, "<Top faces=one note=said>", top), [][3]string{{"faces", "one", "<> {none && <span className=\"hx-face-none\">No one assigne…"}})
+	eq(t, len(FixedAttrValues(ts.Lexicon, "<Top faces=Face note=said>", top)), 0)
 	code = append(code, "{ago(d)}")
 	p := honestProblems(ts.Lexicon, `return <time className="k-ago"> ago(d)`, code)
 	eq(t, len(p) == 1 && reAttrValProblem.MatchString(p[0]), true)

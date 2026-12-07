@@ -116,7 +116,7 @@ func honestProblems(x *lang.Lexicon, text string, code []string) []string {
 	for _, kv := range InventedValues(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows "%s: %s", but the code under it does not give %s that value; show the key alone or its real value`, kv[0], kv[1], kv[0]))
 	}
-	for _, av := range FixedAttrValues(text, code) {
+	for _, av := range FixedAttrValues(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows %s=%s, but the code under it computes %s as %s; show the attribute alone or say in plain words how its value is made`, av[0], av[1], av[0], av[2]))
 	}
 	for _, fa := range InventedArgs(x, text, code) {
@@ -265,20 +265,26 @@ func InventedValues(x *lang.Lexicon, text string, code []string) [][2]string {
 }
 
 var (
-	reTextAttrLit = regexp.MustCompile(`(?:^|[\s<])([A-Za-z][\w-]*)=("[^"]*"|\[[^\]]*\])`)
+	reTextAttrLit = regexp.MustCompile(`(?:^|[\s<])([A-Za-z][\w-]*)=("[^"]*"|\[[^\]]*\]|[A-Za-z_$][\w$.]*\b)`)
+	reTagText     = regexp.MustCompile(`>[^<>{}]+<`)
 	reCodeLit     = regexp.MustCompile(`^(?:"([^"]*)"|'([^']*)'|` + "`([^`$]*)`" + `)$`)
 )
 
-// FixedAttrValues is the attributes a line shows with one fixed value (className="k-ago") where the code under it
-// writes an expression that is more than that value (className={className ? `k-ago ${className}` : "k-ago"}): the
-// attribute, the value shown and the code's expression.
-func FixedAttrValues(text string, code []string) [][3]string {
+// FixedAttrValues is the attributes a line shows with a value the code under it does not give them: one fixed
+// string (className="k-ago") where the code writes an expression that is more than that string
+// (className={className ? `k-ago ${className}` : "k-ago"}), or a bare word (faces=one) that is no name in the
+// code's expression, only a word in one of its strings. It gives the attribute, the value shown and the code's
+// expression.
+func FixedAttrValues(x *lang.Lexicon, text string, code []string) [][3]string {
 	c := strings.Join(code, "\n")
 	var out [][3]string
-	for _, m := range reTextAttrLit.FindAllStringSubmatch(text, -1) {
-		lit := strings.Trim(m[2], `"[]`)
-		lit = strings.Trim(lit, `"`)
-		loc := regexp.MustCompile(`(?:^|[\s<])` + regexp.QuoteMeta(m[1]) + `\s*=\s*`).FindStringIndex(c)
+	for _, m := range reTextAttrLit.FindAllStringSubmatchIndex(text, -1) {
+		attr, val := text[m[2]:m[3]], text[m[4]:m[5]]
+		bare := val[0] != '"' && val[0] != '['
+		if bare && m[5] < len(text) && text[m[5]] == '(' {
+			continue // a call is for the call checks
+		}
+		loc := regexp.MustCompile(`(?:^|[\s<])` + regexp.QuoteMeta(attr) + `\s*=\s*`).FindStringIndex(c)
 		if loc == nil {
 			continue
 		}
@@ -295,18 +301,29 @@ func FixedAttrValues(text string, code []string) [][3]string {
 		if expr == "" {
 			continue
 		}
-		if v := reCodeLit.FindStringSubmatch(expr); v != nil && v[1]+v[2]+v[3] == lit {
+		if bare {
+			names := expr
+			if x != nil && x.Strip != nil {
+				names = x.Strip(expr)
+			}
+			// the text between tags (<span>No one assigned</span>) is words, not names
+			names = reTagText.ReplaceAllString(names, "><")
+			if hasRef(names, val) {
+				continue
+			}
+		} else if v := reCodeLit.FindStringSubmatch(expr); v != nil && v[1]+v[2]+v[3] == strings.Trim(strings.Trim(val, "[]"), `"`) {
 			continue
 		}
-		if len(expr) > 60 {
-			expr = expr[:57] + "…"
+		expr = strings.Join(strings.Fields(expr), " ")
+		if r := []rune(expr); len(r) > 60 {
+			expr = string(r[:57]) + "…"
 		}
-		out = append(out, [3]string{m[1], m[2], expr})
+		out = append(out, [3]string{attr, val, expr})
 	}
 	return out
 }
 
-var reAttrValProblem = regexp.MustCompile(`^shows ([A-Za-z][\w-]*)=("[^"]*"|\[[^\]]*\]), but the code under it computes `)
+var reAttrValProblem = regexp.MustCompile(`^shows ([A-Za-z][\w-]*)=("[^"]*"|\[[^\]]*\]|[A-Za-z_$][\w$.]*), but the code under it computes `)
 
 // codeArgs is the argument list of each call of name in code, each argument as written.
 func codeArgs(code, name string) [][]string {
