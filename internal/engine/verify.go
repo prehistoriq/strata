@@ -12,6 +12,9 @@ import (
 // reEcho is the label the prompt puts before a line ("3. L2 [38-71] "), when an answer copies it into the text.
 var reEcho = regexp.MustCompile(`^(?:\d+\.\s*)?L[123]\s*\[\d+-\d+\]\s*`)
 
+// reNotPlace is a line that opens with where it is not ("not in keeps:", "outside the loop:").
+var reNotPlace = regexp.MustCompile(`(?i)^\s*(?:not\s+(?:in|inside|under|within)|outside(?:\s+of)?)\b[^:]*:`)
+
 // verified is one line the check found false: its number in the prompt, why, and the corrected text.
 type verified struct {
 	Line int    `json:"line"`
@@ -98,6 +101,11 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 		l := lines[f.Line-1]
 		t := strings.TrimSpace(reEcho.ReplaceAllString(strings.TrimSpace(f.Text), ""))
 		if t == "" || t == l.Text || len([]rune(t)) > len([]rune(l.Text))+40 {
+			continue
+		}
+		// a place said as where a line is not ("not in keeps: …") reads as a condition the code does not have
+		if reNotPlace.MatchString(t) && !reNotPlace.MatchString(l.Text) {
+			r.log("verify %s [%d-%d]: kept %q, not %q (a place said as where it is not)", S.tag, l.S, l.E, l.Text, t)
 			continue
 		}
 		if only != nil {

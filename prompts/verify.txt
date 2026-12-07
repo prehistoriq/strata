@@ -20,6 +20,6 @@ A summary line may leave things out, and it may use plain words for code ("set e
 
 Do not flag a line for leaving something out, for its wording, or for being short. Flag only what is untrue.
 
-For each FALSE line, write a corrected text: the same line with as few words changed as makes it true, in the same pseudo-code style, no longer than the line was plus 15 characters. Keep its other words. You cannot change a line's indentation: when its place is what is false, say the place in the text ("the effect returns cleanup", "after </DevFrame>: <Links>").
+For each FALSE line, write a corrected text: the same line with as few words changed as makes it true, in the same pseudo-code style, no longer than the line was plus 15 characters. Keep its other words. You cannot change a line's indentation: when its place is what is false, say the place in the text ("the effect returns cleanup", "after </DevFrame>: <Links>"). Say where a line is, never where it is not: "not in keeps:" reads as a condition.
 
 Answer with only a JSON array of {"line": n, "why": "what is untrue, in under 15 words", "text": "the corrected line"}. Answer [] when every line is true.

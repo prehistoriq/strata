@@ -75,3 +75,18 @@ func TestVerifyCorrectsAFalseLine(t *testing.T) {
 		t.Errorf("want the check answered from the cache, asked %d times", len(a2.checked))
 	}
 }
+
+// A correction that opens with where a line is not ("not in keeps:") reads as a condition, and is not taken
+// (PullHistory, PR 301).
+func TestNotPlace(t *testing.T) {
+	for _, s := range []string{"not in keeps: section = (k) => render section", "not inside section: keeps = head_sha", "outside the loop: x"} {
+		if !reNotPlace.MatchString(s) {
+			t.Errorf("%q should read as a place said as where it is not", s)
+		}
+	}
+	for _, s := range []string{"if not in keeps: drop it", "after </DevFrame>: <Links>", "notify in order: a, b"} {
+		if reNotPlace.MatchString(s) {
+			t.Errorf("%q is fine", s)
+		}
+	}
+}
