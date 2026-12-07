@@ -158,6 +158,8 @@ func TestPairFixWrong(t *testing.T) {
 		`said := join(approved, rules)`,
 		`return <Top note={said}>`,
 		`  <p className="x">Asking</p>`,
+		`body := res.json()`,
+		`json := 1`,
 	}, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: "head"}}
 	top := &Line{Text: "<Top note={said}>", S: 2, E: 3}
 	child := &Line{Text: `<p className> "Asking"`, S: 3, E: 3}
@@ -170,6 +172,7 @@ func TestPairFixWrong(t *testing.T) {
 		{top, "<Top note={said}>, rules", "rules is not in its code lines"},
 		{top, `<Top note={said}>: <p className> "Asking"`, `it copies the row "<p className> \"Asking\""`},
 		{child, `<p className="x"> "Asking"`, ""},
+		{&Line{Text: "body = res", S: 4, E: 4}, "body = res json", ""},
 	} {
 		if got := pairFixWrong(c.l, c.t, S, level); got != c.want {
 			t.Errorf("%q: got %q, want %q", c.t, got, c.want)

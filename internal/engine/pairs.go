@@ -179,7 +179,7 @@ func pairFixWrong(l *Line, t string, S *side, level []*Line) string {
 		was[w] = true
 	}
 	for _, w := range rePairTok.FindAllString(t, -1) {
-		if len(w) >= 3 && !was[w] && hasName(all.String(), w) && !hasName(own.String(), w) {
+		if len(w) >= 3 && !was[w] && hasName(all.String(), w) && !hasWord(own.String(), w) {
 			return w + " is not in its code lines"
 		}
 	}
@@ -197,6 +197,14 @@ func hasName(code, t string) bool {
 		return strings.Contains(code, t)
 	}
 	return regexp.MustCompile(`(^|[^\w$.])` + regexp.QuoteMeta(t) + `($|[^\w$])`).MatchString(code)
+}
+
+// hasWord reports t in code as a whole word, a member name (res.json) included.
+func hasWord(code, t string) bool {
+	if strings.HasPrefix(t, "<") {
+		return strings.Contains(code, t)
+	}
+	return regexp.MustCompile(`(^|[^\w$])` + regexp.QuoteMeta(t) + `($|[^\w$])`).MatchString(code)
 }
 
 // rePairTok is a name in a summary line: an identifier, a dotted path, or a tag.
