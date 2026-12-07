@@ -156,6 +156,9 @@ func SpansOf(x *lang.Lexicon, hunks []levels.Hunk, baseLines, headLines []string
 		}
 		olds, news := hunkLines(x, h.Os, h.Oc, baseLines), hunkLines(x, h.Ns, h.Nc, headLines)
 		pairs := hunkPairs(x, olds, news, baseLines, headLines)
+		// the tokens of the lines a hunk left without a pair, each side: a token a paired line lost or gained that
+		// sits on such a line on the other side moved there (a line split or joined), it did not change
+		loose := map[string]map[string]bool{"base": {}, "head": {}}
 		// a line left without a pair in a hunk that changed both sides: its span is what the other side of the
 		// hunk does not have
 		for _, side := range []string{"base", "head"} {
@@ -180,6 +183,9 @@ func SpansOf(x *lang.Lexicon, hunks []levels.Hunk, baseLines, headLines []string
 			for _, n := range ns {
 				if paired[n] {
 					continue
+				}
+				for _, w := range splitToks(x, lineAt(lines, n)) {
+					loose[side][w] = true
 				}
 				var t []string
 				for _, w := range filter(splitToks(x, lineAt(lines, n)), vis) {
@@ -216,8 +222,8 @@ func SpansOf(x *lang.Lexicon, hunks []levels.Hunk, baseLines, headLines []string
 			i, j := 0, 0
 			var ra, rb []string
 			flush := func() {
-				a := filter(filter(ra, vis), func(x string) bool { return !js.Contains(B, x) })
-				b := filter(filter(rb, vis), func(x string) bool { return !js.Contains(A, x) })
+				a := filter(filter(ra, vis), func(x string) bool { return !js.Contains(B, x) && !loose["head"][x] })
+				b := filter(filter(rb, vis), func(x string) bool { return !js.Contains(A, x) && !loose["base"][x] })
 				if len(a) > 0 {
 					var t []string
 					for _, w := range a {

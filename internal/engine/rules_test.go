@@ -179,6 +179,11 @@ func TestSpans(t *testing.T) {
 	_, m = MissingSpans(ts.Lexicon, sp.Head, "maxSize = env size, else null if override, else UPLOAD_SIZE_CEILING", 2, 4)
 	eq(t, len(m), 0)
 
+	// a line split in two: what moved to the new line without a pair did not change (PR 299's Commits)
+	sp = SpansOf(ts.Lexicon, []levels.Hunk{{Os: 1, Oc: 1, Ns: 1, Nc: 3}}, []string{`{c.sha === head && <span className="p-commit-head">head</span>}`}, []string{"{c.sha === head && (", `  <span className="p-commit-head">head</span>`, ")}"})
+	eq(t, len(sp.Base), 0)
+	eq(t, len(sp.Head), 0)
+
 	// comments and long strings do not count
 	sp = SpansOf(ts.Lexicon, []levels.Hunk{{Os: 1, Oc: 2, Ns: 1, Nc: 2}}, []string{"// old note here", `label="Loading your saved projects now"`}, []string{"// new words there", `label={upload.status === "uploading" ? uploadProgressLabel(upload) : "Loading the projects now"}`})
 	eq(t, len(sp.Base), 0)
