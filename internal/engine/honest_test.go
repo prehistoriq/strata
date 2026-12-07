@@ -147,3 +147,17 @@ func TestRepairElidesArgsHoldingAKey(t *testing.T) {
 	eq(t, l.Text, "useRef(…)")
 	eq(t, l2.Text, "now = useRef(…)")
 }
+
+func TestFixedAttrValues(t *testing.T) {
+	code := []string{"<time", "  className={className ? `k-ago ${className}` : \"k-ago\"}", "  dateTime={d.toISOString()}", ">"}
+	eq(t, FixedAttrValues(`<time className="k-ago"> ago(d)`, code), [][3]string{{"className", `"k-ago"`, "className ? `k-ago ${className}` : \"k-ago\""}})
+	eq(t, FixedAttrValues(`<time className=["k-ago"]> ago(d)`, code), [][3]string{{"className", `["k-ago"]`, "className ? `k-ago ${className}` : \"k-ago\""}})
+	// the value the code writes, as a string or a constant template, is the value shown
+	eq(t, len(FixedAttrValues(`<time className="k-ago">`, []string{`<time className="k-ago">`})), 0)
+	eq(t, len(FixedAttrValues(`<time className="k-ago">`, []string{"<time className={`k-ago`}>"})), 0)
+	// an attribute the code does not write is for other checks
+	eq(t, len(FixedAttrValues(`<time title="x">`, code)), 0)
+	code = append(code, "{ago(d)}")
+	p := honestProblems(ts.Lexicon, `return <time className="k-ago"> ago(d)`, code)
+	eq(t, len(p) == 1 && reAttrValProblem.MatchString(p[0]), true)
+}

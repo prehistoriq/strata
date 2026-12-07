@@ -116,6 +116,9 @@ func honestProblems(x *lang.Lexicon, text string, code []string) []string {
 	for _, kv := range InventedValues(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows "%s: %s", but the code under it does not give %s that value; show the key alone or its real value`, kv[0], kv[1], kv[0]))
 	}
+	for _, av := range FixedAttrValues(text, code) {
+		problems = append(problems, fmt.Sprintf(`shows %s=%s, but the code under it computes %s as %s; show the attribute alone or say in plain words how its value is made`, av[0], av[1], av[0], av[2]))
+	}
 	for _, fa := range InventedArgs(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows "%s(%s)", but the code under it calls it as %s(%s); write the arguments as the code does, or "…" for the ones left out`, fa[0], fa[1], lastPart(fa[0]), fa[2]))
 	}
@@ -260,6 +263,50 @@ func InventedValues(x *lang.Lexicon, text string, code []string) [][2]string {
 	}
 	return out
 }
+
+var (
+	reTextAttrLit = regexp.MustCompile(`(?:^|[\s<])([A-Za-z][\w-]*)=("[^"]*"|\[[^\]]*\])`)
+	reCodeLit     = regexp.MustCompile(`^(?:"([^"]*)"|'([^']*)'|` + "`([^`$]*)`" + `)$`)
+)
+
+// FixedAttrValues is the attributes a line shows with one fixed value (className="k-ago") where the code under it
+// writes an expression that is more than that value (className={className ? `k-ago ${className}` : "k-ago"}): the
+// attribute, the value shown and the code's expression.
+func FixedAttrValues(text string, code []string) [][3]string {
+	c := strings.Join(code, "\n")
+	var out [][3]string
+	for _, m := range reTextAttrLit.FindAllStringSubmatch(text, -1) {
+		lit := strings.Trim(m[2], `"[]`)
+		lit = strings.Trim(lit, `"`)
+		loc := regexp.MustCompile(`(?:^|[\s<])` + regexp.QuoteMeta(m[1]) + `\s*=\s*`).FindStringIndex(c)
+		if loc == nil {
+			continue
+		}
+		rest := c[loc[1]:]
+		var expr string
+		switch {
+		case strings.HasPrefix(rest, "{"):
+			expr = strings.TrimSpace(balanced(rest[1:], func(b byte) bool { return b == '}' }))
+		case strings.HasPrefix(rest, `"`):
+			if end := strings.Index(rest[1:], `"`); end >= 0 {
+				expr = rest[:end+2]
+			}
+		}
+		if expr == "" {
+			continue
+		}
+		if v := reCodeLit.FindStringSubmatch(expr); v != nil && v[1]+v[2]+v[3] == lit {
+			continue
+		}
+		if len(expr) > 60 {
+			expr = expr[:57] + "…"
+		}
+		out = append(out, [3]string{m[1], m[2], expr})
+	}
+	return out
+}
+
+var reAttrValProblem = regexp.MustCompile(`^shows ([A-Za-z][\w-]*)=("[^"]*"|\[[^\]]*\]), but the code under it computes `)
 
 // codeArgs is the argument list of each call of name in code, each argument as written.
 func codeArgs(code, name string) [][]string {
