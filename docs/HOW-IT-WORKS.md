@@ -238,7 +238,8 @@ is written, the builder sends the model one more request for each side of the fu
 and every line the model wrote for that side, at all three levels, with the code lines under each line. The model
 answers with the lines that are false and a corrected text for each, changed in as few words as make it true. A line
 that only leaves something out is not false. The builder takes each correction, logs it, and caches the answer. A
-line copied from the other side is not checked, and a line kept from an earlier build is checked again only when that build did not check it.
+line copied from the other side is not checked. A line kept from an earlier build is checked only when that build
+did not check it.
 
 Then the builder applies these repairs in this order, to the corrected lines as to all others:
 
