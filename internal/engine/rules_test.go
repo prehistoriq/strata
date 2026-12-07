@@ -291,6 +291,15 @@ func TestAlignWording(t *testing.T) {
 	d = &levels.Data{Hunks: []levels.Hunk{{Os: 4, Oc: 0, Ns: 5, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 4: 4, 6: 5}, P2B: levels.IntMap{}}
 	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
 	eq(t, b[0].Text, "<Page> with note")
+
+	// an attribute on unchanged code goes where the other side shows it, not at the end
+	base = []string{"", "<button", "  aria-pressed={on}", "  onClick={go}>", "  {title}", "</button>"}
+	head = []string{"", "<button", "  aria-pressed={on}", "  onClick={go}>", "  {/* why */}", "  {title}", "</button>"}
+	b = []*Line{L(0, "<button onClick> title", 2, 6)}
+	h = []*Line{L(0, "<button aria-pressed={on} onClick> title", 2, 7)}
+	d = &levels.Data{Hunks: []levels.Hunk{{Os: 4, Oc: 0, Ns: 5, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 4: 4, 6: 5, 7: 6}, P2B: levels.IntMap{}}
+	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
+	eq(t, b[0].Text, "<button aria-pressed={on} onClick> title")
 	_ = diff.Same
 }
 

@@ -308,7 +308,31 @@ var (
 	reCommaName = regexp.MustCompile(`([A-Za-z_$][\w$]{2,})\s*,|,\s*([A-Za-z_$][\w$]{2,})`)
 	reRetThrow  = regexp.MustCompile(`^\s*(return|throw)\b`)
 	reTailParts = regexp.MustCompile(`^(.*?)(:?)(\s+#.*)?$`)
+	reAttrAll   = regexp.MustCompile(`[A-Za-z][\w-]*=\{[A-Za-z_$][\w$.]*\}`)
 )
+
+// insertAfterLike puts an attribute w into to where from has it: after the word that comes before it in from,
+// when to has that word once ("<button onAt" takes aria-pressed={on} after "<button"). A plain name is not
+// placed: it goes at the end, as a list item.
+func insertAfterLike(to, from, w string) (string, bool) {
+	if !reAttrAll.MatchString(w) {
+		return "", false
+	}
+	i := strings.Index(from, " "+w)
+	if i < 0 {
+		return "", false
+	}
+	f := strings.Fields(from[:i])
+	if len(f) == 0 {
+		return "", false
+	}
+	prev := f[len(f)-1]
+	if strings.Count(to, prev+" ") != 1 {
+		return "", false
+	}
+	j := strings.Index(to, prev+" ") + len(prev)
+	return to[:j] + " " + w + to[j:], true
+}
 
 // AlignWording is part of "a difference in wording must be a difference in code". For each changed group of a
 // level, a name that one side's text shows and the other's does not, while the code under both sides has it, is
@@ -383,7 +407,8 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 				out = append(out, w)
 			}
 		}
-		return out
+		// an attribute as the code writes it (aria-pressed={on}) is one name too
+		return append(out, reAttrAll.FindAllString(t, -1)...)
 	}
 	wordsIn := func(t string) map[string]bool {
 		out := map[string]bool{}
@@ -422,7 +447,7 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 						continue
 					}
 					ok := true
-					for _, x := range strings.Split(w, ".") {
+					for _, x := range reWordsAll.FindAllString(w, -1) {
 						if !kept[x] || changedVals[x] {
 							ok = false
 						}
@@ -436,7 +461,8 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 						if x.AlignedBefore || reRetThrow.MatchString(x.Text) {
 							continue
 						}
-						if js.HasWord(codeOf(strings.Join(slice(dir.toLines, x.S, x.E), "\n")), w) {
+						under := codeOf(strings.Join(slice(dir.toLines, x.S, x.E), "\n"))
+						if reAttrAll.MatchString(w) && strings.Contains(under, w) || js.HasWord(under, w) {
 							l = x
 							break
 						}
@@ -444,8 +470,12 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 					if l == nil || l.Fixed {
 						continue
 					}
-					m := reTailParts.FindStringSubmatch(l.Text)
-					l.Text = m[1] + ", " + w + m[2] + m[3]
+					if t, ok := insertAfterLike(l.Text, texts(dir.from), w); ok {
+						l.Text = t
+					} else {
+						m := reTailParts.FindStringSubmatch(l.Text)
+						l.Text = m[1] + ", " + w + m[2] + m[3]
+					}
 					l.Aligned = true
 					have[w] = true
 					added++
