@@ -944,6 +944,33 @@ func TestFunctionLines(t *testing.T) {
 	}
 }
 
+// A Functions line may not claim that nothing else is there: #298 said "setup creates only doFetch" where base was
+// still created. A condition ("only when") passes; a sentence that still claims it after the retry goes.
+func TestFunctionLineOverclaims(t *testing.T) {
+	for in, want := range map[string]string{
+		"setup creates only `doFetch` and `reader`.":  "only",
+		"`mint(id)` returns `config.mint` directly.":  "directly",
+		"It retries only when `res.status` is 429.":   "",
+		"It not only retries, it logs.":               "",
+		"`justOnce` is set.":                          "",
+		"It simply passes `line` to `notifySubject`.": "simply",
+	} {
+		if got := overclaim(in); got != want {
+			t.Errorf("overclaim(%q) = %q, want %q", in, got, want)
+		}
+	}
+	c := newSumCheck(map[string]*sumEntry{"F1#1": {code: "doFetch reader base"}}, []string{"F1#1"}, "+doFetch reader base\n", "", nil)
+	ans := sumAnswer + "\n## Functions\n\n- F1: setup adds `doFetch`. It creates only `doFetch` and `reader`. [F1#1]\n"
+	if got := strings.Join(c.problems(ans), "\n"); !strings.Contains(got, `F1 says "only"`) {
+		t.Errorf("problems:\n%s", got)
+	}
+	s := ParseSummary(ans)
+	dropFacts(s, c)
+	if len(s.Fns) != 1 || s.Fns[0].Text != "setup adds `doFetch`." || len(s.Fns[0].Cites) != 1 {
+		t.Errorf("fns: %+v", s.Fns[0])
+	}
+}
+
 // A function whose only change is a comment has no changed entry, but its comment is a source: it needs a line.
 func TestCommentOnlyFunctionLine(t *testing.T) {
 	d := fixture()

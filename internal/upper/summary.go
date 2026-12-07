@@ -692,6 +692,25 @@ func dropFacts(sum *Summary, chk *sumCheck) []string {
 	sum.Sections = secs
 	var fns []*SumLine
 	for _, l := range sum.Fns {
+		// a sentence that still claims nothing else is there goes, as a fact the code does not hold
+		// (a kept sentence takes the citations it shared with the next one, so none is left without its proof)
+		sens := splitSentences(l.raw)
+		withCites := carryCites(sens)
+		var good []string
+		for i, sen := range sens {
+			if w := overclaim(stripCites(sen)); w != "" {
+				dropped = append(dropped, fmt.Sprintf("dropped (%q): %s", w, cut(stripCites(sen), 120)))
+				continue
+			}
+			good = append(good, withCites[i])
+		}
+		if len(good) == 0 {
+			continue
+		}
+		if len(good) < len(sens) {
+			l.raw = strings.Join(good, " ")
+			l.Text, l.Cites = stripCites(l.raw), citesOf(l.raw)
+		}
 		if keep(l) {
 			fns = append(fns, l)
 		}
@@ -1057,6 +1076,33 @@ func (c *sumCheck) check(text string, coverage bool) []sumProblem {
 	return out
 }
 
+// reOverclaim is a word that claims nothing else is there ("creates only doFetch", "returns config.mint directly"):
+// a Functions line sits over the function's rows, and a reader takes it as checked, but no check can prove a
+// "nothing else". "Only if" and "only when" state a condition and pass.
+var (
+	reOverclaim = regexp.MustCompile(`(?i)\b(only|directly|just|solely|merely|simply|entirely|exclusively)\b`)
+	reOnlyIf    = regexp.MustCompile(`(?i)^only\s+(if|when|while|after|before|once|until|unless)\b|^(?i:not)\s+only$`)
+)
+
+// overclaim is the first word of a Functions line that claims nothing else is there, or "".
+func overclaim(text string) string {
+	t := maskTicks(text)
+	for _, m := range reOverclaim.FindAllStringIndex(t, -1) {
+		w := t[m[0]:m[1]]
+		rest := t[m[0]:]
+		before := strings.Fields(t[:m[0]])
+		prev := ""
+		if len(before) > 0 {
+			prev = before[len(before)-1]
+		}
+		if reOnlyIf.MatchString(rest) || reOnlyIf.MatchString(prev+" "+w) {
+			continue
+		}
+		return w
+	}
+	return ""
+}
+
 // reReason is a line that gives a reason: under Functions, only the authors' words may.
 var reReason = regexp.MustCompile(`(?i)\b(because|so that|in order to|to avoid|to prevent|to fix|to stop|to ensure|to make sure)\b`)
 
@@ -1084,6 +1130,9 @@ func (c *sumCheck) fnProblems(text string) []sumProblem {
 			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s names no function of level 1", l.Fn)})
 		}
 		have[l.Fn] = true
+		if w := overclaim(l.Text); w != "" {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s says %q, which claims nothing else is there; say what the code does and leave out what it does not (line: %s…)", l.Fn, w, cut(l.Text, 60))})
+		}
 		if reReason.MatchString(l.Text) && !slices.ContainsFunc(l.Cites, func(ct Cite) bool { return ct.Source != "" }) {
 			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s gives a reason without the source that states it: quote the authors' words with [S#], or say only what changed (line: %s…)", l.Fn, cut(l.Text, 60))})
 		}
