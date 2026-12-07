@@ -945,7 +945,8 @@ func TestFunctionLines(t *testing.T) {
 }
 
 // A Functions line may not claim that nothing else is there: #298 said "setup creates only doFetch" where base was
-// still created. A condition ("only when") passes; a sentence that still claims it after the retry goes.
+// still created. A condition ("only when") passes; a word that still claims it after the retry leaves its sentence,
+// and a sentence about level 1 or the diff goes.
 func TestFunctionLineOverclaims(t *testing.T) {
 	for in, want := range map[string]string{
 		"setup creates only `doFetch` and `reader`.":  "only",
@@ -960,14 +961,26 @@ func TestFunctionLineOverclaims(t *testing.T) {
 		}
 	}
 	c := newSumCheck(map[string]*sumEntry{"F1#1": {code: "doFetch reader base"}}, []string{"F1#1"}, "+doFetch reader base\n", "", nil)
-	ans := sumAnswer + "\n## Functions\n\n- F1: setup adds `doFetch`. It creates only `doFetch` and `reader`. [F1#1]\n"
-	if got := strings.Join(c.problems(ans), "\n"); !strings.Contains(got, `F1 says "only"`) {
-		t.Errorf("problems:\n%s", got)
+	ans := sumAnswer + "\n## Functions\n\n- F1: Only `doFetch` is new. It creates only `doFetch` and `reader`. Level 1 also lists `base`. [F1#1]\n"
+	got := strings.Join(c.problems(ans), "\n")
+	for _, p := range []string{`F1 says "Only"`, "F1 talks of level 1", "F1 has 3 sentences"} {
+		if !strings.Contains(got, p) {
+			t.Errorf("want %q in the problems:\n%s", p, got)
+		}
 	}
 	s := ParseSummary(ans)
 	dropFacts(s, c)
-	if len(s.Fns) != 1 || s.Fns[0].Text != "setup adds `doFetch`." || len(s.Fns[0].Cites) != 1 {
+	if len(s.Fns) != 1 || s.Fns[0].Text != "`doFetch` is new. It creates `doFetch` and `reader`." || len(s.Fns[0].Cites) == 0 {
 		t.Errorf("fns: %+v", s.Fns[0])
+	}
+	for in, want := range map[string]string{
+		"Only the comment above `factsOf` changed.": "The comment above `factsOf` changed.",
+		"It returns `x` directly.":                  "It returns `x`.",
+		"`onlyOnce` is just set.":                   "`onlyOnce` is set.",
+	} {
+		if got := unclaim(in); got != want {
+			t.Errorf("unclaim(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/prehistoriq/strata/internal/diff"
@@ -692,22 +693,25 @@ func dropFacts(sum *Summary, chk *sumCheck) []string {
 	sum.Sections = secs
 	var fns []*SumLine
 	for _, l := range sum.Fns {
-		// a sentence that still claims nothing else is there goes, as a fact the code does not hold
-		// (a kept sentence takes the citations it shared with the next one, so none is left without its proof)
+		// a sentence about level 1 or the diff goes, and a word that still claims nothing else is there leaves its
+		// sentence (a kept sentence takes the citations it shared with the next one, so none is left without its proof)
 		sens := splitSentences(l.raw)
 		withCites := carryCites(sens)
-		var good []string
+		var good, own []string
 		for i, sen := range sens {
-			if w := overclaim(stripCites(sen)); w != "" {
-				dropped = append(dropped, fmt.Sprintf("dropped (%q): %s", w, cut(stripCites(sen), 120)))
+			if reMeta.MatchString(maskTicks(stripCites(sen))) {
+				dropped = append(dropped, "dropped (talks of its inputs): "+cut(stripCites(sen), 120))
 				continue
 			}
-			good = append(good, withCites[i])
+			good, own = append(good, unclaim(withCites[i])), append(own, unclaim(sen))
 		}
 		if len(good) == 0 {
 			continue
 		}
-		if len(good) < len(sens) {
+		if len(good) == len(sens) {
+			good = own // nothing went: each sentence keeps the citations it was written with
+		}
+		if strings.Join(good, " ") != strings.Join(sens, " ") {
 			l.raw = strings.Join(good, " ")
 			l.Text, l.Cites = stripCites(l.raw), citesOf(l.raw)
 		}
@@ -1103,6 +1107,45 @@ func overclaim(text string) string {
 	return ""
 }
 
+// unclaim takes each overclaiming word out of a sentence ("Only the comment changed." reads "The comment
+// changed."): what is left says less, and still holds, where dropping the sentence would leave the one after it
+// pointing at nothing ("It now begins: …").
+func unclaim(sen string) string {
+	for w := overclaim(sen); w != ""; w = overclaim(sen) {
+		t := maskTicks(sen)
+		var at []int
+		for _, m := range reOverclaim.FindAllStringIndex(t, -1) {
+			if t[m[0]:m[1]] == w {
+				at = m
+				break
+			}
+		}
+		if at == nil {
+			return sen
+		}
+		head, tail := strings.TrimRight(sen[:at[0]], " "), strings.TrimLeft(sen[at[1]:], " ")
+		if strings.TrimSpace(head) == "" && tail != "" && unicode.IsUpper([]rune(w)[0]) {
+			r := []rune(tail)
+			r[0] = unicode.ToUpper(r[0])
+			tail = string(r)
+		}
+		switch {
+		case head == "":
+			sen = tail
+		case tail == "" || strings.ContainsAny(tail[:1], ".,;:!?)"):
+			sen = head + tail
+		default:
+			sen = head + " " + tail
+		}
+	}
+	return sen
+}
+
+// reMeta is a sentence about the summary's inputs rather than the code ("Level 1 also lists aria-pressed, which
+// the diff does not show"): the reader never sees level 1 by that name, and such a sentence argues with the rows
+// under it.
+var reMeta = regexp.MustCompile(`(?i)\blevel[ -]?(1|one|2|two|3|three)\b|\bthe diff\b`)
+
 // reReason is a line that gives a reason: under Functions, only the authors' words may.
 var reReason = regexp.MustCompile(`(?i)\b(because|so that|in order to|to avoid|to prevent|to fix|to stop|to ensure|to make sure)\b`)
 
@@ -1132,6 +1175,12 @@ func (c *sumCheck) fnProblems(text string) []sumProblem {
 		have[l.Fn] = true
 		if w := overclaim(l.Text); w != "" {
 			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s says %q, which claims nothing else is there; say what the code does and leave out what it does not (line: %s…)", l.Fn, w, cut(l.Text, 60))})
+		}
+		if reMeta.MatchString(maskTicks(l.Text)) {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s talks of level 1 or the diff; say what the code does, in the function's own terms (line: %s…)", l.Fn, cut(l.Text, 60))})
+		}
+		if n := len(splitSentences(l.raw)); n > 2 {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s has %d sentences; keep it to one or two, the changes a reader should look for first (line: %s…)", l.Fn, n, cut(l.Text, 60))})
 		}
 		if reReason.MatchString(l.Text) && !slices.ContainsFunc(l.Cites, func(ct Cite) bool { return ct.Source != "" }) {
 			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s gives a reason without the source that states it: quote the authors' words with [S#], or say only what changed (line: %s…)", l.Fn, cut(l.Text, 60))})
