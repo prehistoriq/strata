@@ -163,14 +163,29 @@ type Row struct {
 }
 
 // GroupRows orders a group's rows: its changed old lines, then its new lines in order. An old line whose own code
-// did not change is not shown: its code is on the new side.
+// did not change is not shown: its code is on the new side. But when that would leave a new row with no old one
+// (code added inside an old line: "<PullPage>" gains "signed={pasted}"), the old lines show, so a reader sees
+// what the line was before.
 func GroupRows(e *Entry) []Row {
+	rows := groupRows(e, e.CtxB)
+	hasOld, hasNew := false, false
+	for _, r := range rows {
+		hasOld = hasOld || r.Mark == "−"
+		hasNew = hasNew || r.Mark == "+"
+	}
+	if hasNew && !hasOld && len(e.CtxB) > 0 {
+		return groupRows(e, nil)
+	}
+	return rows
+}
+
+func groupRows(e *Entry, ctxB map[int]bool) []Row {
 	bs, hs := e.BsOr(), e.HsOr()
 	twin := map[int]*Line{}
 	taken := map[int]bool{}
 	twinned := map[*Line]bool{}
 	for i, b := range bs {
-		if e.CtxB[i] {
+		if ctxB[i] {
 			continue
 		}
 		for j, h := range hs {
@@ -184,7 +199,7 @@ func GroupRows(e *Entry) []Row {
 	}
 	var rows []Row
 	for i, b := range bs {
-		if !e.CtxB[i] && !twinned[b] {
+		if !ctxB[i] && !twinned[b] {
 			rows = append(rows, Row{B: b, Mark: "−"})
 		}
 	}

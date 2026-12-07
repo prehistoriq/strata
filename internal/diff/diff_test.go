@@ -130,6 +130,21 @@ func TestGroupRows(t *testing.T) {
 	}
 }
 
+// Code added inside an old line leaves no changed old row: the old line shows anyway, so the new row has a
+// before (PR 283's Invented: "<PullPage>" gained "signed={pasted}").
+func TestGroupRowsShowsTheOldLine(t *testing.T) {
+	b0 := L(0, "return <DevFrame> with <PullPage>, then <Links>")
+	h0, h1, h2 := L(0, "return:"), L(0, "<DevFrame> with <PullPage signed={pasted}>"), L(0, "<Links>")
+	e := &Entry{Op: Changed, B: b0, H: h1, Bs: []*Line{b0}, Hs: []*Line{h0, h1, h2}, CtxB: map[int]bool{0: true}, CtxH: map[int]bool{0: true, 2: true}}
+	var got []string
+	for _, r := range GroupRows(e) {
+		got = append(got, r.Mark)
+	}
+	if want := []string{"−", "≡", "+", "≡"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("marks %v, want %v", got, want)
+	}
+}
+
 func TestTextDiff(t *testing.T) {
 	cases := []struct {
 		b, h  []*Line
