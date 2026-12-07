@@ -283,6 +283,28 @@ func hasWord(code, t string) bool {
 	return regexp.MustCompile(`(^|[^\w$])` + regexp.QuoteMeta(t) + `($|[^\w$])`).MatchString(code)
 }
 
+// rePascal is a name in PascalCase of two parts or more (IconTap, ReviewProvider): a component, type or class.
+var rePascal = regexp.MustCompile(`\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+\b`)
+
+// reCamelPart is one part of a PascalCase name.
+var reCamelPart = regexp.MustCompile(`[A-Z][a-z0-9]+`)
+
+// hasPart reports a plain word t as one part of a PascalCase name in code, case aside: "tap" for <IconTap />.
+// Parts of lowercase names (setChosen, useState) are left out, or every "set" and "use" would count.
+func hasPart(code, t string) bool {
+	if strings.ContainsAny(t, "<.$_") {
+		return false
+	}
+	for _, n := range rePascal.FindAllString(code, -1) {
+		for _, part := range reCamelPart.FindAllString(n, -1) {
+			if strings.EqualFold(part, t) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // pairCode is the code under lines, comments cut and strings blanked.
 func pairCode(S *side, ls []*Line) string {
 	var b strings.Builder
@@ -331,7 +353,7 @@ func oneSided(p pairShown, B, H *side) []string {
 		}
 		return m
 	}
-	has := hasName
+	has := func(code, t string) bool { return hasName(code, t) || hasPart(code, t) }
 	bt, ht := toks(p.bs), toks(p.hs)
 	bc, hc := pairCode(B, p.bs), pairCode(H, p.hs)
 	var out []string

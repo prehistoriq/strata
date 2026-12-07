@@ -165,6 +165,17 @@ func TestOneSided(t *testing.T) {
 	if got := strings.Join(oneSided(p, B, H), "; "); got != "" {
 		t.Errorf("got %q, want none", got)
 	}
+	// a word that is part of a component's name in both codes counts (PR 317: "tap icon" for <IconTap />);
+	// a part of a lowercase name does not, so "set" does not count for setChosen
+	B = mk("base", []string{`<span><IconTap /></span>`, `setChosen(x)`})
+	H = mk("head", []string{`<span className={lead}><IconTap /></span>`, `setChosen(x)`})
+	p = pairShown{
+		bs: []*Line{{Text: "show tap icon, set chosen", S: 1, E: 2}},
+		hs: []*Line{{Text: "<span lead> showing title", S: 1, E: 2}},
+	}
+	if got := strings.Join(oneSided(p, B, H), "; "); got != "icon (− only); tap (− only); span (+ only)" {
+		t.Errorf("got %q, want icon and tap", got)
+	}
 	if got := namesOnly(`x = "said" + ` + "`${n} ok`"); got != `x = "" + (n)` {
 		t.Errorf("namesOnly: %q", got)
 	}
