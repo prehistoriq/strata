@@ -548,6 +548,37 @@ func byCode(bs, hs []*Line, below BelowFn, corr *Corr, key func(*Line) string) [
 			sort.Ints(*xs)
 		}
 	}
+	// a line just past a group that reads as one of the group's lines on the other side, with no twin there yet,
+	// is that line: it joins the group, so the two show once ("•") and not as a "−" and a separate "+"
+	for _, g := range merged {
+		for _, side := range []byte{'b', 'h'} {
+			xs, ys, own, other := &g.b, g.h, bs, hs
+			if side == 'h' {
+				xs, ys, own, other = &g.h, g.b, hs, bs
+			}
+			twinless := func(t string) bool {
+				k := WordKey(t)
+				have, want := 0, 0
+				for _, y := range ys {
+					if WordKey(other[y].Text) == k {
+						want++
+					}
+				}
+				for _, x := range *xs {
+					if WordKey(own[x].Text) == k {
+						have++
+					}
+				}
+				return want > have
+			}
+			for _, x := range []int{(*xs)[0] - 1, (*xs)[len(*xs)-1] + 1} {
+				if x >= 0 && x < len(own) && !taken(side, x) && twinless(own[x].Text) {
+					*xs = append(*xs, x)
+					sort.Ints(*xs)
+				}
+			}
+		}
+	}
 	gb, gh := map[int]bool{}, map[int]bool{}
 	for _, g := range merged {
 		for _, x := range g.b {
