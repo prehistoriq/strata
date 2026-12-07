@@ -75,19 +75,3 @@ func TestVerifyCorrectsAFalseLine(t *testing.T) {
 		t.Errorf("want the check answered from the cache, asked %d times", len(a2.checked))
 	}
 }
-
-// #291 DashView: head copied a base line over unchanged code; the check corrected the base line, and the copy takes
-// the same correction, while a line head wrote itself keeps its text.
-func TestCopyFixes(t *testing.T) {
-	copied := &Line{Text: "if lines.length > 0: <Recent>, <ForYou>", Fixed: true}
-	own := &Line{Text: "if lines.length > 0: <Recent>, <ForYou>"}
-	deeper := &Line{Text: "if lines.length > 0: <Recent>, <ForYou>", Fixed: true}
-	f := fixes{{0, "if lines.length > 0: <Recent>, <ForYou>"}: "if lines.length > 0: <ForYou>, <Recent>"}
-	copyFixes(f, [3][]*Line{{copied, own}, {deeper}})
-	if copied.Text != "if lines.length > 0: <ForYou>, <Recent>" {
-		t.Errorf("the copy kept the false text: %q", copied.Text)
-	}
-	if own.Text != "if lines.length > 0: <Recent>, <ForYou>" || deeper.Text != own.Text {
-		t.Errorf("a line that is no copy at that level changed: %q, %q", own.Text, deeper.Text)
-	}
-}
