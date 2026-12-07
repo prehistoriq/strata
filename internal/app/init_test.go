@@ -286,7 +286,7 @@ type both struct {
 
 func (b *both) Ask(p string) (string, float64, error) {
 	// a full build's prompts: phrases as a JSON map, rewrites of a numbered level, the check of its lines
-	if strings.HasPrefix(p, "You check a summary of code") {
+	if strings.HasPrefix(p, "You check a ") {
 		return "[]", 0.01, nil
 	}
 	if strings.Contains(p, "mapping slot id to phrase") || strings.Contains(p, "\nP3:\n") || strings.Contains(p, "\nP2:\n") {

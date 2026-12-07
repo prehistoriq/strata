@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/prehistoriq/strata/internal/diff"
 	"github.com/prehistoriq/strata/internal/js"
 	"github.com/prehistoriq/strata/internal/lang"
 	"github.com/prehistoriq/strata/internal/levels"
@@ -123,8 +124,12 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 		}
 		return false
 	}
-	aligned := AlignWording(lex, [][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}, &levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}, below, BS.lines, H.lines)
-	// the repairs and the alignment edit text the check has read: what they changed is read again, as shown
+	pairs := [][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}
+	aligned := AlignWording(lex, pairs, &levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}, below, BS.lines, H.lines)
+	// a difference between the two sides' words is read as a change: one the code did not make is corrected
+	r.checkPairs(pairs, below, diff.CorrFrom(&levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}), BS, H, rng)
+	// the repairs, the alignment and the pair check edit text the check has read: what they changed is read
+	// again, as shown
 	r.verify(sides[0].S, sides[0].lv, editedSince(checked[0], sides[0].lv))
 	r.verify(sides[1].S, sides[1].lv, editedSince(checked[1], sides[1].lv))
 	// last: a head line over code the change left alone reads as the base line over it, whatever edited either

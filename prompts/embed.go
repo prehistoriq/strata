@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 )
 
-//go:embed style.txt phrase-kinds.json phrases.txt rewrite.txt summary.txt verify.txt
+//go:embed style.txt phrase-kinds.json phrases.txt rewrite.txt summary.txt verify.txt pairs.txt
 var files embed.FS
 
 // Set is one set of prompts.
@@ -22,6 +22,7 @@ type Set struct {
 	Rewrite string            // the rewrite prompt's instructions ({NAME}, {FILE}, {WANT}, {MAXLEN})
 	Summary string            // one cited summary over level 1 ({SOURCES}, {LEVEL1}, {DIFF}, {MAXLINES}, {MAXENTRIES})
 	Verify  string            // the check of every line against its code ({NAME}, {FILE})
+	Pairs   string            // the check of each changed pair of lines against both versions ({NAME}, {FILE})
 	Hash    string            // of the level prompts, for the build record
 	Upper   string            // of the summary prompt
 }
@@ -68,7 +69,10 @@ func Load(dir string) (*Set, error) {
 	if s.Verify, err = read("verify.txt"); err != nil {
 		return nil, err
 	}
-	h := sha256.Sum256([]byte(s.Style + "\x00" + k + "\x00" + s.Phrases + "\x00" + s.Rewrite + "\x00" + s.Verify))
+	if s.Pairs, err = read("pairs.txt"); err != nil {
+		return nil, err
+	}
+	h := sha256.Sum256([]byte(s.Style + "\x00" + k + "\x00" + s.Phrases + "\x00" + s.Rewrite + "\x00" + s.Verify + "\x00" + s.Pairs))
 	s.Hash = hex.EncodeToString(h[:])[:12]
 	u := sha256.Sum256([]byte(s.Summary))
 	s.Upper = hex.EncodeToString(u[:])[:12]

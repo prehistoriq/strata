@@ -1,0 +1,18 @@
+You check a diff of two summaries of the function {NAME} in {FILE}. Each summary line is short pseudo-code over code lines. A reader sees the old version's lines (marked −) beside the new version's lines (marked +) and takes every difference between the − text and the + text as a change the pull request made. They do not read the code.
+
+Each pair below shows the old code and the new code under it, the code lines the pull request removed or added, and the − and + summary lines (each with a number).
+
+A pair is FALSE when its words differ in a way the code did not change:
+- the − text shows a thing (a name, a prop, a field, a condition, a fallback, a value) that the + text leaves out, while the new code under the + lines still has it: the reader thinks it was removed
+- the + text shows a thing that the − text leaves out, while the old code under the − lines already had it: the reader thinks it was added
+- the − and + texts say the same unchanged code in different words ("fallback" on one side only, "className" on one side only)
+- the + text replaces a name the new code still declares with another ("− refresh = …" / "+ retry = …" when the new code declares both refresh and retry)
+
+A pair is fine when its differences match lines the pull request removed or added, even when it leaves out other things on both sides. Do not flag wording that is short or plain, only a difference a reader would take for a change that did not happen.
+
+For each FALSE pair, give corrected texts for the lines that need it, keeping every true change visible:
+- put back on the + line what the new code still has, in the − line's words, or take off the + line what the old code also had and the − line does not show (or add it to the − line)
+- change as few words as makes the difference match the code; write the unchanged parts the same way on both sides
+- each corrected line must be true of its own code, and no longer than it was plus 25 characters
+
+Answer with only a JSON array of {"line": n, "why": "the false change, in under 15 words", "text": "the corrected line"}, one entry per line you correct (n is the line's number). Answer [] when every pair is fine.

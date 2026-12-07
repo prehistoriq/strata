@@ -101,8 +101,9 @@ func TestBaseWordProblemsNamesEveryLineOfASplit(t *testing.T) {
 	}
 }
 
-// isVerify is the check of every line against its code, which these tests answer with "all true".
-func isVerify(q string) bool { return strings.HasPrefix(q, "You check a summary of code") }
+// isVerify is a check of the lines against their code, on one side or across a changed pair, which these tests
+// answer with "all true".
+func isVerify(q string) bool { return strings.HasPrefix(q, "You check a ") }
 
 // scriptAsker gives its answers in turn, then fails.
 type scriptAsker struct {
