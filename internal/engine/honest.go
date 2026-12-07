@@ -40,7 +40,9 @@ func plainCode(x *lang.Lexicon, code []string) string {
 }
 
 // plainLines is code without its comments, as lines.
-func plainLines(x *lang.Lexicon, code []string) []string { return strings.Split(plainCode(x, code), "\n") }
+func plainLines(x *lang.Lexicon, code []string) []string {
+	return strings.Split(plainCode(x, code), "\n")
+}
 
 // called reports that the code calls name: name(…), name?.(…), name<T>(…), a tagged template name`…`, or a
 // component <name …>.
