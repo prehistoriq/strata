@@ -8,6 +8,8 @@ A summary line may leave things out, and it may use plain words for code ("set e
 - a meaning turned around ("toBe not X" when the code expects a message that contains X)
 - a step, a call or a value the code under the line does not have
 - indentation that puts a line inside what the code has it after or outside: an indented line says it is in the block, element or callback above it (a cleanup shown under the component when the effect returns it, <Links> under <DevFrame> when it follows </DevFrame>)
+- a function the code defines shown as a call it makes ("close = setOpen(false)" when close = () => setOpen(false), "ask = api(path)" when ask = () => api(path)): write "close = () => setOpen(false)" or "close: setOpen(false)"
+- a prop's value shown as a prop of its own ("<ShapePage signed pasted>" when the code has signed={pasted}): write "signed={pasted}"
 - a count shown as the list it counts ("approved = asked.filter(…)" when the code takes .length), or the other way round
 - an order the code does not have: two things shown in the order opposite to the code's
 - a list that splits what the code joins: commas separate items, so "notifySubject, line, html" says line is a value of its own, which is false when the code has notifySubject(line)
