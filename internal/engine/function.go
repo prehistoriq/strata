@@ -183,13 +183,18 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 			}
 		}
 	}
-	// own side, guaranteed for calls: "x = f(args)" where the code under it never calls f becomes "x = f of args"
+	// own side, guaranteed for calls and keys: "f(args)" where the code under it never calls f becomes "f of args",
+	// and a key the object under it does not have leaves its {…}
 	for _, ls := range lv {
 		for _, l := range ls {
 			if l.Fixed {
 				continue
 			}
 			for _, p := range OwnSide(S.ctx, l.Text, S.lines, l.S, l.E) {
+				if k := reKeyProblem.FindStringSubmatch(p); k != nil {
+					l.Text, l.Plain = dropKey(l.Text, k[1]), true
+					continue
+				}
 				m := reCallsProblem.FindStringSubmatch(p)
 				if m == nil {
 					continue

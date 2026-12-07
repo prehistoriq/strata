@@ -34,7 +34,6 @@ var (
 	reNoTag    = regexp.MustCompile(`\bno\s+<?([a-z][\w-]*)>?`)
 	reReturnSt = regexp.MustCompile(`^\s*return\b`)
 	reIfWord   = regexp.MustCompile(`\bif\b`)
-	reCallHead = regexp.MustCompile(`^(?:await\s+)?([A-Za-z_$][\w$.]*)\s*\(`)
 )
 
 func lastPart(x string) string {
@@ -43,8 +42,8 @@ func lastPart(x string) string {
 }
 
 // OwnSide is the problems with what one line says about its own side: words that compare with the other version,
-// a "no <tag>" for a tag the code has, a "return" over code that does not return, and an "x = f(...)" whose x is not
-// assigned or whose f is not called in the code under the line.
+// a "no <tag>" for a tag the code has, a "return" over code that does not return, an "x = …" whose x is not
+// assigned, and a call or an object key the code under the line does not have.
 func OwnSide(ctx *Ctx, text string, lines []string, s, e int) []string {
 	x := ctx.Lex
 	var problems []string
@@ -98,12 +97,8 @@ func OwnSide(ctx *Ctx, text string, lines []string, s, e int) []string {
 		if len(lhs) > 0 {
 			problems = append(problems, fmt.Sprintf(`assigns %s, which the code under it does not assign; use the real name or plain words`, quoteAll(lhs)))
 		}
-		rhs := js.TrimStart(m[2])
-		if f := reCallHead.FindStringSubmatch(rhs); f != nil && lastPart(f[1]) != "" && !has(lastPart(f[1])) { // "v.(T)" is no call
-			problems = append(problems, fmt.Sprintf(`calls "%s(...)", which the code under it does not call`, f[1]))
-		}
 	}
-	return problems
+	return append(problems, honestProblems(x, text, under)...)
 }
 
 // returnsAt reports that the code at s..e returns at its top level: a return, or an if that may hold one, among the
