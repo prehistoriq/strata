@@ -172,6 +172,22 @@ func sortedKeys(m map[int]bool) []int {
 
 var reCallsProblem = regexp.MustCompile(`^calls "([^"]+)\(\.\.\.\)"`)
 
+var (
+	reStaleProblem = regexp.MustCompile(`names "([^"]+)", which only the old version has`)
+	reSpaces       = regexp.MustCompile(`\s{2,}`)
+	reSpaceComma   = regexp.MustCompile(`\s+,|,(?:\s*,)+`)
+)
+
+// dropWord takes word out of text where it stands whole, and tidies the spaces and commas it leaves.
+func dropWord(text, word string) string {
+	re := regexp.MustCompile(`(^|[^\w$.])` + regexp.QuoteMeta(word) + `([^\w$]|$)`)
+	for re.MatchString(text) {
+		text = re.ReplaceAllString(text, "$1$2")
+	}
+	text = reSpaceComma.ReplaceAllString(reSpaces.ReplaceAllString(text, " "), ",")
+	return strings.Trim(strings.TrimSpace(text), ",")
+}
+
 // repair applies the guarantees that hold after all retries: no invented names, no invented calls, no dropped
 // operators, and the changed names and spans shown (as a comment when the text still leaves them out).
 func (r *run) repair(S *side, lv [3][]*Line) {
@@ -212,6 +228,19 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 					l.Text = l.Text[:loc[0]] + lastPart(m[1]) + " of " + l.Text[loc[2]:loc[3]] + l.Text[loc[1]:]
 				}
 				l.Plain = true
+			}
+		}
+	}
+	// stale names, guaranteed on the new version: a name only the old code has leaves the line
+	for _, ls := range lv {
+		for _, l := range ls {
+			for range 4 {
+				ps := StaleProblems(S.tag, []*Line{l}, []*Line{{S: l.S, E: l.E}}, S.lines, S.ctx.OtherText)
+				m := reStaleProblem.FindStringSubmatch(strings.Join(ps, "\n"))
+				if m == nil {
+					break
+				}
+				l.Text, l.Plain = dropWord(l.Text, m[1]), true
 			}
 		}
 	}

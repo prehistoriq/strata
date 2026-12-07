@@ -66,3 +66,15 @@ func TestFrozenLineStale(t *testing.T) {
 		t.Errorf("an earlier build's stale line was kept: %d kept, %d rejected", len(fz.lines), len(fz.rejected))
 	}
 }
+
+func TestDropWord(t *testing.T) {
+	if got := dropWord("compute lines, waiting, where by repo.name inboxRepo, 0", "repo.name"); got != "compute lines, waiting, where by inboxRepo, 0" {
+		t.Errorf("got %q", got)
+	}
+	if got := dropWord("a, Beta, b", "Beta"); got != "a, b" {
+		t.Errorf("got %q", got)
+	}
+	if got := dropWord("BetaMax and Beta", "Beta"); got != "BetaMax and" {
+		t.Errorf("got %q", got)
+	}
+}
