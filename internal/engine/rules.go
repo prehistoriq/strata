@@ -323,6 +323,13 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 			changedVals[t] = true
 		}
 	}
+	// a name is code, not a word in a string or a comment: "seen signed out" in a message holds no name signed
+	codeOf := func(c string) string {
+		if x.Strip == nil {
+			return c
+		}
+		return x.Strip(c)
+	}
 	// names on unchanged code under the group: head lines that map to base (h2b) and are inside a base member too
 	keptIds := func(bs, hs []*Line) map[string]bool {
 		out := map[string]bool{}
@@ -339,7 +346,7 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 					}
 				}
 				if in {
-					for _, w := range reWordsAll.FindAllString(lineAt(headLines, n), -1) {
+					for _, w := range reWordsAll.FindAllString(codeOf(lineAt(headLines, n)), -1) {
 						out[w] = true
 					}
 				}
@@ -429,7 +436,7 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 						if x.AlignedBefore || reRetThrow.MatchString(x.Text) {
 							continue
 						}
-						if js.HasWord(strings.Join(slice(dir.toLines, x.S, x.E), "\n"), w) {
+						if js.HasWord(codeOf(strings.Join(slice(dir.toLines, x.S, x.E), "\n")), w) {
 							l = x
 							break
 						}

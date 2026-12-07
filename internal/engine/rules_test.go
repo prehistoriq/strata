@@ -282,6 +282,15 @@ func TestAlignWording(t *testing.T) {
 	d = &levels.Data{Hunks: []levels.Hunk{{Os: 3, Oc: 1, Ns: 3, Nc: 1}}, H2B: levels.IntMap{2: 2}, P2B: levels.IntMap{3: 3}}
 	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
 	eq(t, h[0].Text, "start task, advance cursor % ROTATION, TASKS.add")
+
+	// a word in a string is no name both versions hold: the base line does not get "signed"
+	base = []string{"", `const note = "seen signed out"`, "<Page", "  note={note}", "/>"}
+	head = []string{"", `const note = "seen signed out"`, "<Page", "  note={note}", "  signed={pasted}", "/>"}
+	b = []*Line{L(0, "<Page> with note", 2, 5)}
+	h = []*Line{L(0, "<Page> with signed, note", 2, 6)}
+	d = &levels.Data{Hunks: []levels.Hunk{{Os: 4, Oc: 0, Ns: 5, Nc: 1}}, H2B: levels.IntMap{2: 2, 3: 3, 4: 4, 6: 5}, P2B: levels.IntMap{}}
+	AlignWording(ts.Lexicon, [][2][]*Line{{b, h}}, d, func(hh, bb *Line) bool { return hh != nil }, base, head)
+	eq(t, b[0].Text, "<Page> with note")
 	_ = diff.Same
 }
 
