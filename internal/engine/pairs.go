@@ -59,6 +59,42 @@ func (r *run) checkPairs(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr,
 	}
 }
 
+// withPartners adds to the edited lines of each side the lines a changed pair shows beside them.
+func withPartners(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr, eb, eh map[*Line]bool) (map[*Line]bool, map[*Line]bool) {
+	ob, oh := map[*Line]bool{}, map[*Line]bool{}
+	for l := range eb {
+		ob[l] = true
+	}
+	for l := range eh {
+		oh[l] = true
+	}
+	for _, pair := range lvls {
+		for _, e := range diff.Diff(pair[0], pair[1], false, below, corr) {
+			if e.Op != diff.Changed {
+				continue
+			}
+			bs, hs := e.BsOr(), e.HsOr()
+			hit := false
+			for _, l := range bs {
+				hit = hit || eb[l]
+			}
+			for _, l := range hs {
+				hit = hit || eh[l]
+			}
+			if !hit {
+				continue
+			}
+			for _, l := range bs {
+				ob[l] = true
+			}
+			for _, l := range hs {
+				oh[l] = true
+			}
+		}
+	}
+	return ob, oh
+}
+
 // pairShown is one changed pair of a level: its old lines beside its new lines.
 type pairShown struct {
 	level  int

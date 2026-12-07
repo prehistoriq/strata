@@ -266,3 +266,15 @@ func TestCheckPairsRetriesARefusedFix(t *testing.T) {
 		t.Errorf("head reads %q, want %q", got, a.good)
 	}
 }
+
+// A line edited on one side brings its pair on the other side into the next check.
+func TestWithPartners(t *testing.T) {
+	b, h := &Line{Text: "<Top a, span>", S: 1, E: 1}, &Line{Text: "<Top a, span, said>", S: 1, E: 1}
+	other := &Line{Text: "x", S: 3, E: 3}
+	lvls := [][2][]*Line{{{b, other}, {h, other}}}
+	below := func(hh, bb *Line) bool { return hh == h || bb == b }
+	eb, eh := withPartners(lvls, below, nil, map[*Line]bool{}, map[*Line]bool{h: true})
+	if !eb[b] || !eh[h] || eb[other] || eh[other] {
+		t.Fatalf("base %v, head %v", eb, eh)
+	}
+}
