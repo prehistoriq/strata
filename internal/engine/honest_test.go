@@ -46,3 +46,18 @@ func TestDropKey(t *testing.T) {
 	eq(t, dropKey("return {content, repo: x · y}", "repo"), "return {content}")
 	eq(t, dropKey("say ${repo} in {repo, line}", "repo"), "say ${repo} in {line}")
 }
+
+func TestOutOfOrder(t *testing.T) {
+	// #291 ForYou: the code puts the repository before why(i)
+	code := []string{"<span className=\"d-wait-why\">", "  {inboxRepo(i)} · {why(i)} · <Ago date={i.at} />", "</span>"}
+	a, b := OutOfOrder(ts.Lexicon, "<span> why(i), inboxRepo(i), <Ago>", code)
+	if a != "why" || b != "inboxRepo" {
+		t.Errorf("got %q %q", a, b)
+	}
+	if a, _ := OutOfOrder(ts.Lexicon, "<span> inboxRepo(i) · why(i) · <Ago>", code); a != "" {
+		t.Errorf("the code's order failed: %q", a)
+	}
+	if a, _ := OutOfOrder(ts.Lexicon, "why(i) then inboxRepo(i)", code); a != "" {
+		t.Errorf("a row that is no element was checked: %q", a)
+	}
+}

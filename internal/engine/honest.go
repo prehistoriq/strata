@@ -102,6 +102,9 @@ func honestProblems(x *lang.Lexicon, text string, code []string) []string {
 	for _, f := range InventedCalls(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`calls "%s(...)", which the code under it does not call`, f))
 	}
+	if a, b := OutOfOrder(x, text, code); a != "" {
+		problems = append(problems, fmt.Sprintf(`shows %s(…) before %s(…), but the code under it has %s first; keep the code's order`, a, b, b))
+	}
 	for _, k := range InventedKeys(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows the key "%s", which the code under it does not write as a key; show only its real keys`, k))
 	}
@@ -134,3 +137,37 @@ func dropKey(text, key string) string {
 }
 
 var reBraceBody = regexp.MustCompile(`\{[^{}]*\}`)
+
+var (
+	reElementRow = regexp.MustCompile(`^\s*<[A-Za-z]`)
+	reIfWordRow  = regexp.MustCompile(`(?i)\b(if|unless|when)\b`)
+)
+
+// OutOfOrder is the first pair of calls an element row ("<span> a(i), b(i)") shows in another order than the code
+// under it has them: the children of an element read in the code's order, and a row that swaps them describes
+// another output. A row with "if" may put its condition last, and is not checked.
+func OutOfOrder(x *lang.Lexicon, text string, code []string) (first, second string) {
+	if !reElementRow.MatchString(text) || reIfWordRow.MatchString(text) {
+		return "", ""
+	}
+	t := reTextQuoted.ReplaceAllString(text, `""`)
+	plain := plainCode(x, code)
+	last, lastName := -1, ""
+	seen := map[string]bool{}
+	for _, m := range reTextCall.FindAllStringSubmatch(t, -1) {
+		name := lastPart(strings.ReplaceAll(m[1], "?.", "."))
+		if name == "" || seen[name] || pseudoWords[strings.ToLower(name)] {
+			continue
+		}
+		seen[name] = true
+		loc := regexp.MustCompile(`(?:^|[^\w$])` + regexp.QuoteMeta(name) + `\s*\(`).FindStringIndex(plain)
+		if loc == nil {
+			continue
+		}
+		if loc[0] < last {
+			return lastName, name
+		}
+		last, lastName = loc[0], name
+	}
+	return "", ""
+}
