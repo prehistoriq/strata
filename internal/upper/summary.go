@@ -956,6 +956,9 @@ type sumProblem struct {
 }
 
 // badFacts reports whether one line of an answer states something the code does not hold.
+// reTagName is an element written as its tag alone: <time>, </time>, <Ago />.
+var reTagName = regexp.MustCompile(`^</?([A-Za-z][\w.]*)\s*/?>$`)
+
 func (c *sumCheck) badFacts(line string) bool {
 	for _, p := range c.check(line, false) {
 		if p.fact {
@@ -1023,7 +1026,17 @@ func (c *sumCheck) check(text string, coverage bool) []sumProblem {
 			if len(t) < 2 {
 				continue
 			}
-			if !strings.Contains(c.diff, t) && !strings.Contains(c.sources, t) && !strings.Contains(under, t) && !strings.Contains(c.fnNames, t) {
+			in := func(t string) bool {
+				return strings.Contains(c.diff, t) || strings.Contains(c.sources, t) || strings.Contains(under, t) || strings.Contains(c.fnNames, t)
+			}
+			// `<time>` names the element <time className=…> opens: its tag is in the code
+			if tag := reTagName.FindStringSubmatch(t); tag != nil {
+				t = "<" + tag[1]
+				if in(t+" ") || in(t+">") || in(t+"/") || in(t+"\n") {
+					continue
+				}
+			}
+			if !in(t) {
 				add(true, "`%s` is not in the code", m[1])
 			}
 		}

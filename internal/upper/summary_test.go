@@ -79,6 +79,17 @@ func TestSummaryChecks(t *testing.T) {
 	}
 }
 
+// An element written as its tag is in the code when the code opens or closes it, with or without attributes.
+func TestSummaryTagNames(t *testing.T) {
+	c := &sumCheck{entries: map[string]*sumEntry{"F1#1": {code: "<time className={k} dateTime={d}>"}}, diff: "+      </time>\n", fnNames: "Ago"}
+	if got := strings.Join(c.problems("- `Ago` gives `<time>` and `</time>` a class. [F1#1]"), "\n"); strings.Contains(got, "not in the code") {
+		t.Errorf("a tag the code opens is taken for invented:\n%s", got)
+	}
+	if got := strings.Join(c.problems("- `Ago` gives `<timer>` a class. [F1#1]"), "\n"); !strings.Contains(got, "`<timer>` is not in the code") {
+		t.Errorf("a tag the code does not have passes:\n%s", got)
+	}
+}
+
 func TestSummaryDangling(t *testing.T) {
 	c := &sumCheck{entries: map[string]*sumEntry{}, sources: "S2 PR body:\nx"}
 	for _, bad := range []string{"- Old queued carts may be stored once more, as the authors warn in [S2].", "- Per [S2], one cart whose first try reached the server is stored again."} {
