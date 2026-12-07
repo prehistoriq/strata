@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/prehistoriq/strata/internal/js"
 	"github.com/prehistoriq/strata/internal/lang"
 )
 
@@ -118,6 +119,9 @@ func honestProblems(x *lang.Lexicon, text string, code []string) []string {
 	}
 	for _, av := range FixedAttrValues(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows %s=%s, but the code under it computes %s as %s; show the attribute alone or say in plain words how its value is made`, av[0], av[1], av[0], av[2]))
+	}
+	for _, u := range TextOnlyUses(x, text, code) {
+		problems = append(problems, fmt.Sprintf(`says it uses %s, but the code under it has %s only in the text %q it shows; show that text, or name a value the code uses`, u[0], u[0], u[1]))
 	}
 	for _, fa := range InventedArgs(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows "%s(%s)", but the code under it calls it as %s(%s); write the arguments as the code does, or "…" for the ones left out`, fa[0], fa[1], lastPart(fa[0]), fa[2]))
@@ -511,3 +515,37 @@ func elideArgs(text, fn, args string, code []string) string {
 	}
 	return strings.Replace(text, fn+"("+args+")", fn+"("+strings.Join(best, ", ")+")", 1)
 }
+
+var (
+	reUsesWord  = regexp.MustCompile(`\buses ([a-z]+)\b`)
+	reShownText = regexp.MustCompile(`>([^<>{}]+)<|"([^"]*)"|'([^']*)'`)
+)
+
+// TextOnlyUses is each word a line says it "uses" that the code under it has only inside text it shows (an
+// element's text or a string), with that text: "uses one" over <span>No one on it</span> reads as a value named
+// one. A word the code also has as a name is not one of them.
+func TextOnlyUses(x *lang.Lexicon, text string, code []string) [][2]string {
+	plain := plainCode(x, code)
+	names := plain
+	if x != nil && x.Strip != nil {
+		names = x.Strip(plain)
+	}
+	names = reTagText.ReplaceAllString(names, "><")
+	var out [][2]string
+	for _, m := range reUsesWord.FindAllStringSubmatch(text, -1) {
+		w := m[1]
+		if hasRef(names, w) {
+			continue
+		}
+		for _, s := range reShownText.FindAllStringSubmatch(plain, -1) {
+			shown := strings.TrimSpace(s[1] + s[2] + s[3])
+			if js.HasWord(shown, w) {
+				out = append(out, [2]string{w, shown})
+				break
+			}
+		}
+	}
+	return out
+}
+
+var reUsesTextProblem = regexp.MustCompile(`^says it uses ([a-z]+), but the code under it has [a-z]+ only in the text ("(?:[^"\\]|\\.)*") it shows`)

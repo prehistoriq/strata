@@ -165,3 +165,31 @@ func TestFixedAttrValues(t *testing.T) {
 	p := honestProblems(ts.Lexicon, `return <time className="k-ago"> ago(d)`, code)
 	eq(t, len(p) == 1 && reAttrValProblem.MatchString(p[0]), true)
 }
+
+// "uses one" over code that has one only in the text it shows reads as a value named one (ShapeTop, PR 302).
+func TestTextOnlyUses(t *testing.T) {
+	x := ts.Language.Lexicon()
+	code := []string{
+		`      faces={`,
+		`        {!shape.assignees.length && (`,
+		`          <span className="hx-face-none">No one on it</span>`,
+		`        )}`,
+		`      }`,
+	}
+	got := TextOnlyUses(x, `<Top faces={uses one, "hx-face-none"}>`, code)
+	if len(got) != 1 || got[0] != [2]string{"one", "No one on it"} {
+		t.Fatalf("got %v, want one in \"No one on it\"", got)
+	}
+	if got := TextOnlyUses(x, `<Top faces={uses shape, assignees}>`, code); len(got) != 0 {
+		t.Errorf("names the code uses are fine, got %v", got)
+	}
+	ps := honestProblems(x, `<Top faces={uses one, "hx-face-none"}>`, code)
+	r := &run{}
+	l := &Line{Text: `<Top faces={uses one, "hx-face-none"}>`}
+	for _, p := range ps {
+		r.fixOwn(nil, l, p)
+	}
+	if l.Text != `<Top faces={"No one on it", "hx-face-none"}>` {
+		t.Errorf("repaired to %q", l.Text)
+	}
+}

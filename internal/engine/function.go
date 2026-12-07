@@ -299,6 +299,10 @@ func (r *run) fixOwn(S *side, l *Line, p string) bool {
 		l.Text, l.Plain = strings.Replace(l.Text, k[1]+"="+k[2], k[1], 1), true
 		return true
 	}
+	if k := reUsesTextProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = strings.Replace(l.Text, "uses "+k[1], k[2], 1), true
+		return true
+	}
 	if k := reArgProblem.FindStringSubmatch(p); k != nil {
 		l.Text, l.Plain = elideArgs(l.Text, k[1], k[2], plainLines(S.ctx.Lex, slice(S.lines, l.S, l.E))), true
 		return true
