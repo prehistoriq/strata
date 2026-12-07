@@ -151,7 +151,7 @@ func TestOneSided(t *testing.T) {
 		t.Errorf("got %q, want %q", got, "</time> (+ only)")
 	}
 	// a word in a string is not a name (PR 302: "said" in "as GitHub said earlier"); a template's ${…} part is
-	B = mk("base", []string{`<Top note={stale ? "as GitHub said earlier" : `+"`${n} ok`"+`}>`})
+	B = mk("base", []string{`<Top note={stale ? "as GitHub said earlier" : ` + "`${n} ok`" + `}>`})
 	H = mk("head", []string{`<Top note={said ?? n}>`})
 	p = pairShown{
 		bs: []*Line{{Text: "<Top note>", S: 1, E: 1}},
