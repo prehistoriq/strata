@@ -178,15 +178,22 @@ var (
 	reCodeName   = regexp.MustCompile(`[.\w$]\.[\w$]|_|[a-z0-9][A-Z]`)
 	reSpaces     = regexp.MustCompile(`\s{2,}`)
 	reSpaceComma = regexp.MustCompile(`\s+,|,(?:\s*,)+`)
+	reOpenComma  = regexp.MustCompile(`([(\[{])\s*,\s*`)
+	reCommaClose = regexp.MustCompile(`\s*,\s*([)\]}])`)
 )
 
-// dropWord takes word out of text where it stands whole, and tidies the spaces and commas it leaves.
+// dropWord takes word out of text where it stands whole: an item of a list ("a, word, b") leaves with its comma,
+// and a word inside a phrase ("set error to word if live") becomes "…", so the phrase does not read as another
+// one. It tidies the spaces and commas it leaves.
 func dropWord(text, word string) string {
-	re := regexp.MustCompile(`(^|[^\w$.])` + regexp.QuoteMeta(word) + `([^\w$]|$)`)
-	for re.MatchString(text) {
-		text = re.ReplaceAllString(text, "$1$2")
+	q := regexp.QuoteMeta(word)
+	item := regexp.MustCompile(`(^|[,([{]\s*)` + q + `(\s*(?:[,)\]}]|$))`)
+	for item.MatchString(text) {
+		text = item.ReplaceAllString(text, "$1$2")
 	}
+	text = regexp.MustCompile(`(^|[^\w$.])`+q+`([^\w$]|$)`).ReplaceAllString(text, "$1…$2")
 	text = reSpaceComma.ReplaceAllString(reSpaces.ReplaceAllString(text, " "), ",")
+	text = reOpenComma.ReplaceAllString(reCommaClose.ReplaceAllString(text, "$1"), "$1")
 	return strings.Trim(strings.TrimSpace(text), ",")
 }
 

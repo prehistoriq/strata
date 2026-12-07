@@ -68,13 +68,20 @@ func TestFrozenLineStale(t *testing.T) {
 }
 
 func TestDropWord(t *testing.T) {
-	if got := dropWord("compute lines, waiting, where by repo.name inboxRepo, 0", "repo.name"); got != "compute lines, waiting, where by inboxRepo, 0" {
+	// #287 ReviewProvider: a word inside a phrase leaves "…", not "set error to if live"
+	if got := dropWord("set error to e.message if live", "e.message"); got != "set error to … if live" {
+		t.Errorf("got %q", got)
+	}
+	if got := dropWord("compute lines, waiting, where by repo.name inboxRepo, 0", "repo.name"); got != "compute lines, waiting, where by … inboxRepo, 0" {
 		t.Errorf("got %q", got)
 	}
 	if got := dropWord("a, Beta, b", "Beta"); got != "a, b" {
 		t.Errorf("got %q", got)
 	}
-	if got := dropWord("BetaMax and Beta", "Beta"); got != "BetaMax and" {
+	if got := dropWord("f(Beta, b)", "Beta"); got != "f(b)" {
+		t.Errorf("got %q", got)
+	}
+	if got := dropWord("BetaMax and Beta", "Beta"); got != "BetaMax and …" {
 		t.Errorf("got %q", got)
 	}
 }
