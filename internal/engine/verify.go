@@ -25,13 +25,22 @@ type verified struct {
 // have. A line copied from the other side is left alone, and so is one kept from an earlier build that checked
 // it; one kept from a build before the check is read. The repairs run after, so a correction still holds to the
 // rules on names and calls.
-func (r *run) verify(S *side, lv [3][]*Line) {
+//
+// With only, it reads just those lines: the ones a repair or the alignment edited after the first read. Their
+// corrections pass PlainWords again, since no repair runs after them.
+func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
+	if only != nil && len(only) == 0 {
+		return
+	}
 	var lines []*Line
 	var shown []string
 	lo, hi := 0, 0
 	for k, ls := range lv {
 		for _, l := range ls {
-			if l.Fixed || l.Frozen && l.Checked || l.S < 1 || strings.TrimSpace(l.Text) == "" {
+			if l.Fixed || l.S < 1 || strings.TrimSpace(l.Text) == "" {
+				continue
+			}
+			if only != nil && !only[l] || only == nil && l.Frozen && l.Checked {
 				continue
 			}
 			lines = append(lines, l)
@@ -91,7 +100,34 @@ func (r *run) verify(S *side, lv [3][]*Line) {
 		if t == "" || t == l.Text || len([]rune(t)) > len([]rune(l.Text))+40 {
 			continue
 		}
+		if only != nil {
+			t = PlainWords(t, S.ctx)
+		}
 		r.log("verify %s [%d-%d]: %q -> %q (%s)", S.tag, l.S, l.E, l.Text, t, f.Why)
 		l.Text = t
 	}
+}
+
+// textsOf is each line's text, to see later which ones changed.
+func textsOf(lv [3][]*Line) map[*Line]string {
+	out := map[*Line]string{}
+	for _, ls := range lv {
+		for _, l := range ls {
+			out[l] = l.Text
+		}
+	}
+	return out
+}
+
+// editedSince is the lines whose text is not what it was.
+func editedSince(was map[*Line]string, lv [3][]*Line) map[*Line]bool {
+	out := map[*Line]bool{}
+	for _, ls := range lv {
+		for _, l := range ls {
+			if t, ok := was[l]; !ok || t != l.Text {
+				out[l] = true
+			}
+		}
+	}
+	return out
 }

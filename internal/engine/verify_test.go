@@ -50,8 +50,12 @@ func TestVerifyCorrectsAFalseLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a.checked) != 1 || !strings.Contains(a.checked[0], "4: \tconfig.scan(a, b)") || !strings.Contains(a.checked[0], "config.scan(a, c)") {
-		t.Fatalf("want one check showing the code and the lines, got %d:\n%s", len(a.checked), strings.Join(a.checked, "\n---\n"))
+	if len(a.checked) == 0 || !strings.Contains(a.checked[0], "4: \tconfig.scan(a, b)") || !strings.Contains(a.checked[0], "config.scan(a, c)") {
+		t.Fatalf("want a check showing the code and the lines, got %d:\n%s", len(a.checked), strings.Join(a.checked, "\n---\n"))
+	}
+	// the repair then writes "…" for the c it cannot find in the code; a second check reads just those lines
+	if len(a.checked) != 2 || strings.Contains(a.checked[1], "L1 [") || !strings.Contains(a.checked[1], "L2 [4-4] config.scan(a, …)") {
+		t.Fatalf("want a second check of the lines the repair edited, got %d:\n%s", len(a.checked), strings.Join(a.checked, "\n---\n"))
 	}
 	got := ""
 	for _, k := range []int{1, 2, 3} {

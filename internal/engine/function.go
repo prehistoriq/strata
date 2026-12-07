@@ -92,8 +92,9 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 		S  *side
 		lv [3][]*Line
 	}{{BS, [3][]*Line{b1, b2, b3}}, {H, [3][]*Line{h1, h2, h3}}}
-	r.verify(sides[0].S, sides[0].lv)
-	r.verify(sides[1].S, sides[1].lv)
+	r.verify(sides[0].S, sides[0].lv, nil)
+	r.verify(sides[1].S, sides[1].lv, nil)
+	checked := [2]map[*Line]string{textsOf(sides[0].lv), textsOf(sides[1].lv)}
 	r.repair(sides[0].S, sides[0].lv)
 	r.repair(sides[1].S, sides[1].lv)
 
@@ -123,6 +124,9 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 		return false
 	}
 	aligned := AlignWording(lex, [][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}, &levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}, below, BS.lines, H.lines)
+	// the repairs and the alignment edit text the check has read: what they changed is read again, as shown
+	r.verify(sides[0].S, sides[0].lv, editedSince(checked[0], sides[0].lv))
+	r.verify(sides[1].S, sides[1].lv, editedSince(checked[1], sides[1].lv))
 
 	d := &levels.Data{
 		File: in.File, Fn: in.Name, PR: levels.PR(in.PR), Rule3: b.Rule3, MovedFrom: movedFrom,
@@ -430,8 +434,10 @@ func (r *run) buildOneSided(in Input, bfn, hfn *lang.Fn) (*levels.Data, error) {
 	l3 := asLevel(slots)
 	l2 := r.rewrite(S, l3, max(6, jsRound(float64(len(l3))*0.55)), "P3", nil, 70)
 	l1 := r.rewrite(S, l2, max(4, jsRound(float64(len(l2))*0.45)), "P2", nil, 56)
-	r.verify(S, [3][]*Line{l1, l2, l3})
+	r.verify(S, [3][]*Line{l1, l2, l3}, nil)
+	read := textsOf([3][]*Line{l1, l2, l3})
 	r.repair(S, [3][]*Line{l1, l2, l3})
+	r.verify(S, [3][]*Line{l1, l2, l3}, editedSince(read, [3][]*Line{l1, l2, l3}))
 	for _, ls := range [][]*Line{l1, l2, l3} {
 		for _, l := range ls {
 			l.AlignedBefore = false
