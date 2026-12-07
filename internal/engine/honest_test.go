@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/prehistoriq/strata/internal/lang/ts"
@@ -125,4 +126,21 @@ func TestInventedArgsShape(t *testing.T) {
 	for _, g := range good {
 		eq(t, InventedArgs(ts.Lexicon, g, code), [][3]string(nil))
 	}
+}
+
+func TestRepairElidesArgsHoldingAKey(t *testing.T) {
+	// #301 PullMiddle: the shown arguments hold "head: pull.head_sha", which once read as a key-value problem, so
+	// the arguments the code does not pass stayed on the line
+	code := []string{
+		"  const latest = {",
+		"    head: pull.head_sha,",
+		"    choose: setChosen,",
+		"  }",
+		"  const now = useRef(latest)",
+	}
+	all := strings.Join(code, "\n")
+	S := &side{tag: "head", lines: code, ctx: &Ctx{Lex: ts.Lexicon, Tag: "head", Changed: map[int]bool{}, FnNames: CodeNames(ts.Lexicon, all), FileNames: RawNames(all)}}
+	l := &Line{Text: "useRef({head: pull.head_sha, choose: setChosen})", S: 1, E: 5}
+	(&run{}).repair(S, [3][]*Line{{l}, nil, nil})
+	eq(t, l.Text, "useRef(…)")
 }

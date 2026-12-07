@@ -417,7 +417,7 @@ func InventedArgs(x *lang.Lexicon, text string, code []string) [][3]string {
 }
 
 var (
-	reValueProblem = regexp.MustCompile(`^shows "([^"]+): ([^"]+)",`)
+	reValueProblem = regexp.MustCompile(`^shows "([^"]+): ([^"]+)", but the code under it does not give `)
 	reArgProblem   = regexp.MustCompile(`^shows "([^"(]+)\((.*)\)", but the code under it calls it as `)
 )
 
