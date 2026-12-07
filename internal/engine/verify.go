@@ -28,11 +28,12 @@ type verified struct {
 //
 // With only, it reads just those lines: the ones a repair or the alignment edited after the first read. Their
 // corrections pass PlainWords again, since no repair runs after them.
-func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
+func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) fixes {
 	if only != nil && len(only) == 0 {
-		return
+		return nil
 	}
 	var lines []*Line
+	var levelOf []int
 	var shown []string
 	lo, hi := 0, 0
 	for k, ls := range lv {
@@ -44,6 +45,7 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 				continue
 			}
 			lines = append(lines, l)
+			levelOf = append(levelOf, k)
 			shown = append(shown, fmt.Sprintf("%d. L%d [%d-%d] %s%s", len(lines), k+1, l.S, l.E, strings.Repeat("  ", l.Indent), l.Text))
 			if lo == 0 || l.S < lo {
 				lo = l.S
@@ -52,7 +54,7 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 		}
 	}
 	if len(lines) == 0 {
-		return
+		return nil
 	}
 	ok := false
 	defer func() {
@@ -76,21 +78,22 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 		ans, err := r.ask(prompt)
 		if err != nil {
 			r.log("verify %s: %v", S.tag, err)
-			return
+			return nil
 		}
 		raw, ok := FirstJSON(ans, '[', ']')
 		if !ok {
 			r.log("verify %s: no JSON in the answer", S.tag)
-			return
+			return nil
 		}
 		b, _ := json.Marshal(raw)
 		if json.Unmarshal(b, &found) != nil {
 			r.log("verify %s: the answer is not a list of lines", S.tag)
-			return
+			return nil
 		}
 		r.Cache.Put(key, found)
 	}
 	ok = true
+	out := fixes{}
 	for _, f := range found {
 		if f.Line < 1 || f.Line > len(lines) {
 			continue
@@ -104,7 +107,30 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 			t = PlainWords(t, S.ctx)
 		}
 		r.log("verify %s [%d-%d]: %q -> %q (%s)", S.tag, l.S, l.E, l.Text, t, f.Why)
+		out[fixKey{levelOf[f.Line-1], l.Text}] = t
 		l.Text = t
+	}
+	return out
+}
+
+// fixKey is a line the check corrected: its level and the text it had.
+type fixKey struct {
+	level int
+	text  string
+}
+
+// fixes is what the check corrected on one side, the old text to the new.
+type fixes map[fixKey]string
+
+// copyFixes gives a line head copied from base the correction the check made to that base line: the check skips
+// a copy, and the code under both is the same, so the copy is false where the base line was.
+func copyFixes(f fixes, lv [3][]*Line) {
+	for k, ls := range lv {
+		for _, l := range ls {
+			if t, ok := f[fixKey{k, l.Text}]; ok && l.Fixed {
+				l.Text = t
+			}
+		}
 	}
 }
 

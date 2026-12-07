@@ -92,7 +92,7 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 		S  *side
 		lv [3][]*Line
 	}{{BS, [3][]*Line{b1, b2, b3}}, {H, [3][]*Line{h1, h2, h3}}}
-	r.verify(sides[0].S, sides[0].lv, nil)
+	copyFixes(r.verify(sides[0].S, sides[0].lv, nil), sides[1].lv)
 	r.verify(sides[1].S, sides[1].lv, nil)
 	checked := [2]map[*Line]string{textsOf(sides[0].lv), textsOf(sides[1].lv)}
 	r.repair(sides[0].S, sides[0].lv)
@@ -125,7 +125,7 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 	}
 	aligned := AlignWording(lex, [][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}, &levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}, below, BS.lines, H.lines)
 	// the repairs and the alignment edit text the check has read: what they changed is read again, as shown
-	r.verify(sides[0].S, sides[0].lv, editedSince(checked[0], sides[0].lv))
+	copyFixes(r.verify(sides[0].S, sides[0].lv, editedSince(checked[0], sides[0].lv)), sides[1].lv)
 	r.verify(sides[1].S, sides[1].lv, editedSince(checked[1], sides[1].lv))
 
 	d := &levels.Data{
