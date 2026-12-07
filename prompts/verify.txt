@@ -7,6 +7,9 @@ A summary line may leave things out, and it may use plain words for code ("set e
 - a value that is not the code's ("else false" over : "", "Assignee" over role="Approver")
 - a meaning turned around ("toBe not X" when the code expects a message that contains X)
 - a step, a call or a value the code under the line does not have
+- indentation that puts a line inside what the code has it after or outside: an indented line says it is in the block, element or callback above it (a cleanup shown under the component when the effect returns it, <Links> under <DevFrame> when it follows </DevFrame>)
+- a count shown as the list it counts ("approved = asked.filter(…)" when the code takes .length), or the other way round
+- an order the code does not have: two things shown in the order opposite to the code's
 - a list that splits what the code joins: commas separate items, so "notifySubject, line, html" says line is a value of its own, which is false when the code has notifySubject(line)
 - a condition put on a whole element or value when it guards only one part ("faces={!asked && Seat}" when !asked guards only the last of several children)
 - a place or an order the code does not have ("ends with X" when more follows X, "then" for two things the code does at once)
@@ -15,6 +18,6 @@ A summary line may leave things out, and it may use plain words for code ("set e
 
 Do not flag a line for leaving something out, for its wording, or for being short. Flag only what is untrue.
 
-For each FALSE line, write a corrected text: the same line with as few words changed as makes it true, in the same pseudo-code style, no longer than the line was plus 15 characters. Keep its other words.
+For each FALSE line, write a corrected text: the same line with as few words changed as makes it true, in the same pseudo-code style, no longer than the line was plus 15 characters. Keep its other words. You cannot change a line's indentation: when its place is what is false, say the place in the text ("the effect returns cleanup", "after </DevFrame>: <Links>").
 
 Answer with only a JSON array of {"line": n, "why": "what is untrue, in under 15 words", "text": "the corrected line"}. Answer [] when every line is true.
