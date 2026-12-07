@@ -141,6 +141,9 @@ func TestRepairElidesArgsHoldingAKey(t *testing.T) {
 	all := strings.Join(code, "\n")
 	S := &side{tag: "head", lines: code, ctx: &Ctx{Lex: ts.Lexicon, Tag: "head", Changed: map[int]bool{}, FnNames: CodeNames(ts.Lexicon, all), FileNames: RawNames(all)}}
 	l := &Line{Text: "useRef({head: pull.head_sha, choose: setChosen})", S: 1, E: 5}
-	(&run{}).repair(S, [3][]*Line{{l}, nil, nil})
+	// and the name the ref goes to is the code's, not the object's
+	l2 := &Line{Text: "latest = useRef({ runs, …, head: pull.head_sha, choose: setChosen })", S: 1, E: 5}
+	(&run{}).repair(S, [3][]*Line{{l, l2}, nil, nil})
 	eq(t, l.Text, "useRef(…)")
+	eq(t, l2.Text, "now = useRef(…)")
 }

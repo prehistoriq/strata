@@ -112,8 +112,9 @@ func TestOwnSide(t *testing.T) {
 	L := []string{"const { ready, session } = useAuth()", `<div className="x">`, "  <NoticeBanner />", "</div>", "const deadline = Math.min(Date.now() + timeout, requestDeadline)"}
 	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "auth = useAuth()", L, 1, 1), `assigns "auth"`)
 	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "ready, session = useAuth()", L, 1, 1), []string(nil))
-	// #301 PullMiddle: now is the ref's name, not the word "now"
+	// #301 PullMiddle: latest is the object, now is the ref
 	Ref := []string{"const latest = {", "  head: pull.head_sha,", "}", "const now = useRef(latest)", "now.current = latest"}
+	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "latest = useRef(…)", Ref, 1, 5), `assigns useRef\(…\) to "latest", but the code under it assigns it to "now"`)
 	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "now = useRef(latest)", Ref, 1, 5), []string(nil))
 	eq(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "latest = {head}", Ref, 1, 5), []string(nil))
 	match(t, OwnSide(&Ctx{Lex: ts.Lexicon}, "now keeps the head", L, 1, 1), `says "now", which compares`)

@@ -96,9 +96,34 @@ func OwnSide(ctx *Ctx, text string, lines []string, s, e int) []string {
 		}
 		if len(lhs) > 0 {
 			problems = append(problems, fmt.Sprintf(`assigns %s, which the code under it does not assign; use the real name or plain words`, quoteAll(lhs)))
+		} else if to, f, other := callTarget(js.Trim(m[1]), m[2], code); other != "" {
+			problems = append(problems, fmt.Sprintf(`assigns %s(…) to "%s", but the code under it assigns it to "%s"; use that name`, f, to, other))
 		}
 	}
 	return append(problems, honestProblems(x, text, under)...)
+}
+
+var reLeadCall = regexp.MustCompile(`^\s*(?:await\s+)?((?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*))\s*\(`)
+
+// callTarget is for a line "to = f(…)" whose code assigns f(…) to one other name and never to "to": the name f
+// and that other name. "latest = useRef(…)" over "const latest = {…}; const now = useRef(latest)" gives
+// useRef and now. A line with several names, or code that assigns f(…) to no plain name, gives "".
+func callTarget(to, rhs, code string) (string, string, string) {
+	c := reLeadCall.FindStringSubmatch(rhs)
+	if c == nil || strings.Contains(to, ",") {
+		return "", "", ""
+	}
+	re := regexp.MustCompile(`(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*:?=\s*(?:await\s+)?(?:[A-Za-z_$][\w$]*\.)*` + regexp.QuoteMeta(c[2]) + `\s*[(<]`)
+	var names []string
+	for _, m := range re.FindAllStringSubmatch(code, -1) {
+		if !js.Contains(names, m[1]) {
+			names = append(names, m[1])
+		}
+	}
+	if len(names) != 1 || names[0] == lastPart(to) {
+		return "", "", ""
+	}
+	return to, c[1], names[0]
 }
 
 // returnsAt reports that the code at s..e returns at its top level: a return, or an if that may hold one, among the

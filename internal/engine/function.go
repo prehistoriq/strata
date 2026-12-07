@@ -225,28 +225,17 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 			if l.Fixed {
 				continue
 			}
-			for _, p := range OwnSide(S.ctx, l.Text, S.lines, l.S, l.E) {
-				if k := reKeyProblem.FindStringSubmatch(p); k != nil {
-					l.Text, l.Plain = dropKey(l.Text, k[1]), true
-					continue
+			// each fix is made on the text as the one before left it: the problems are found again after each
+			for range 8 {
+				before := l.Text
+				for _, p := range OwnSide(S.ctx, l.Text, S.lines, l.S, l.E) {
+					if r.fixOwn(S, l, p) && l.Text != before {
+						break
+					}
 				}
-				if k := reValueProblem.FindStringSubmatch(p); k != nil {
-					l.Text, l.Plain = dropValue(l.Text, k[1], k[2]), true
-					continue
+				if l.Text == before {
+					break
 				}
-				if k := reArgProblem.FindStringSubmatch(p); k != nil {
-					l.Text, l.Plain = elideArgs(l.Text, k[1], k[2], plainLines(S.ctx.Lex, slice(S.lines, l.S, l.E))), true
-					continue
-				}
-				m := reCallsProblem.FindStringSubmatch(p)
-				if m == nil {
-					continue
-				}
-				re := regexp.MustCompile(regexp.QuoteMeta(m[1]) + `\s*\(([^()]*)\)`)
-				if loc := re.FindStringSubmatchIndex(l.Text); loc != nil {
-					l.Text = l.Text[:loc[0]] + lastPart(m[1]) + " of " + l.Text[loc[2]:loc[3]] + l.Text[loc[1]:]
-				}
-				l.Plain = true
 			}
 		}
 	}
@@ -284,6 +273,37 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 	EnforceNames(S.ctx, S.lines, lv[2], 2)
 	EnforceNames(S.ctx, S.lines, lv[1], 1)
 	EnforceNames(S.ctx, S.lines, lv[0], 1)
+}
+
+// fixOwn makes the repair for one of OwnSide's problems on l, and reports that it is one repair knows.
+func (r *run) fixOwn(S *side, l *Line, p string) bool {
+	if k := reKeyProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = dropKey(l.Text, k[1]), true
+		return true
+	}
+	if k := reValueProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = dropValue(l.Text, k[1], k[2]), true
+		return true
+	}
+	if k := reTargetProblem.FindStringSubmatch(p); k != nil {
+		re := regexp.MustCompile(`^(\s*)` + regexp.QuoteMeta(k[2]) + `(\s*=)`)
+		l.Text, l.Plain = re.ReplaceAllString(l.Text, "${1}"+k[3]+"${2}"), true
+		return true
+	}
+	if k := reArgProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = elideArgs(l.Text, k[1], k[2], plainLines(S.ctx.Lex, slice(S.lines, l.S, l.E))), true
+		return true
+	}
+	m := reCallsProblem.FindStringSubmatch(p)
+	if m == nil {
+		return false
+	}
+	re := regexp.MustCompile(regexp.QuoteMeta(m[1]) + `\s*\(([^()]*)\)`)
+	if loc := re.FindStringSubmatchIndex(l.Text); loc != nil {
+		l.Text = l.Text[:loc[0]] + lastPart(m[1]) + " of " + l.Text[loc[2]:loc[3]] + l.Text[loc[1]:]
+	}
+	l.Plain = true
+	return true
 }
 
 var (

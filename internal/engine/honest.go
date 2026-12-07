@@ -417,8 +417,9 @@ func InventedArgs(x *lang.Lexicon, text string, code []string) [][3]string {
 }
 
 var (
-	reValueProblem = regexp.MustCompile(`^shows "([^"]+): ([^"]+)", but the code under it does not give `)
-	reArgProblem   = regexp.MustCompile(`^shows "([^"(]+)\((.*)\)", but the code under it calls it as `)
+	reValueProblem  = regexp.MustCompile(`^shows "([^"]+): ([^"]+)", but the code under it does not give `)
+	reTargetProblem = regexp.MustCompile(`^assigns (.+)\(…\) to "([^"]+)", but the code under it assigns it to "([^"]+)"`)
+	reArgProblem    = regexp.MustCompile(`^shows "([^"(]+)\((.*)\)", but the code under it calls it as `)
 )
 
 // dropValue writes key: value as the bare key, as the code's own key: "{username: repo}" becomes "{username}".
