@@ -8,10 +8,12 @@ A pair is FALSE when its words differ in a way the code did not change:
 - the − and + texts say the same unchanged code in different words ("fallback" on one side only, "className" on one side only)
 - the + text replaces a name the new code still declares with another ("− refresh = …" / "+ retry = …" when the new code declares both refresh and retry)
 
+A pair may list "Words on one side only": names its − or + text shows and the other leaves out, though the code under both sides has them. Each is a difference the reader takes for a change: show it on both sides, or on neither, unless the code around it did change (a word inside a line the pull request removed or added may differ).
+
 A pair is fine when its differences match lines the pull request removed or added, even when it leaves out other things on both sides. Do not flag wording that is short or plain, only a difference a reader would take for a change that did not happen.
 
 For each FALSE pair, give corrected texts for the lines that need it, keeping every true change visible:
-- put back on the + line what the new code still has, in the − line's words, or take off the + line what the old code also had and the − line does not show (or add it to the − line)
+- fix by adding, not by taking away: put a word the other side shows and this side leaves out onto this side's line, in the same words, where its code has it too; take a word off only when it is not true of its own code
 - change as few words as makes the difference match the code; write the unchanged parts the same way on both sides
 - each corrected line must be true of its own code, and no longer than it was plus 25 characters
 

@@ -133,3 +133,21 @@ func TestCheckPairsFixesEachCopy(t *testing.T) {
 		}
 	}
 }
+
+// A word one side shows and the other leaves out, while the code under both has it, reads as a change: the pair
+// check is told of each (PR 299's Ago: "</time>" on + only; Commits: "className" on − only).
+func TestOneSided(t *testing.T) {
+	mk := func(tag string, code []string) *side {
+		return &side{tag: tag, lines: code, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: tag}}
+	}
+	B := mk("base", []string{`<time className={className}>{ago(d)}</time>`, `{exactly.tip}`})
+	H := mk("head", []string{`<time className={k(className)}>{ago(d)}</time>`, `{exactly.tip}`})
+	p := pairShown{
+		bs: []*Line{{Text: "<time className> ago(d), exactly.tip", S: 1, E: 2}},
+		hs: []*Line{{Text: "<time k + className> ago(d) </time>, exactly.tip", S: 1, E: 2}},
+	}
+	got := strings.Join(oneSided(p, B, H), "; ")
+	if got != "</time> (+ only)" {
+		t.Errorf("got %q, want %q", got, "</time> (+ only)")
+	}
+}
