@@ -59,6 +59,40 @@ func (r *run) checkPairs(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr,
 	}
 }
 
+// lastPairLook gives the pairs the last verify edited one more look, when one of them now shows a name on one side
+// only that both codes have (PR 317: verify put "tap icon" back on the old toolbar row alone). Its fixes keep to
+// the pair guard, and nothing reads them after.
+func (r *run) lastPairLook(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr, B, H *side, rng map[string][2]int, eb, eh map[*Line]bool) {
+	var left []pairShown
+	for k, pair := range lvls {
+		for _, e := range diff.Diff(pair[0], pair[1], false, below, corr) {
+			if e.Op != diff.Changed {
+				continue
+			}
+			bs, hs := e.BsOr(), e.HsOr()
+			if len(bs) == 0 || len(hs) == 0 {
+				continue
+			}
+			hit := false
+			for _, l := range bs {
+				hit = hit || eb[l]
+			}
+			for _, l := range hs {
+				hit = hit || eh[l]
+			}
+			p := pairShown{level: k + 1, bs: bs, hs: hs}
+			if hit && len(oneSided(p, B, H)) > 0 {
+				left = append(left, p)
+			}
+		}
+	}
+	if len(left) == 0 {
+		return
+	}
+	r.log("pairs: a last look at %d pairs the check edited", len(left))
+	r.askPairs(left, lvls, B, H, rng, "A check against the code edited these pairs, and now they show words on one side only. Look at each such word, and give a fix that keeps to the line's own code lines.\n\n", nil)
+}
+
 // withPartners adds to the edited lines of each side the lines a changed pair shows beside them.
 func withPartners(lvls [][2][]*Line, below diff.BelowFn, corr *diff.Corr, eb, eh map[*Line]bool) (map[*Line]bool, map[*Line]bool) {
 	ob, oh := map[*Line]bool{}, map[*Line]bool{}

@@ -133,8 +133,10 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 	// with each edited line its pair on the other side: a fix the check makes on one side only would read as a
 	// change (PR 302: verify took span and className off the new <Top> row and left them on the old one)
 	eb, eh := withPartners(pairs, below, diff.CorrFrom(&levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}), editedSince(checked[0], sides[0].lv), editedSince(checked[1], sides[1].lv))
+	read := [2]map[*Line]string{textsOf(sides[0].lv), textsOf(sides[1].lv)}
 	r.verify(sides[0].S, sides[0].lv, eb)
 	r.verify(sides[1].S, sides[1].lv, eh)
+	r.lastPairLook(pairs, below, diff.CorrFrom(&levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}), BS, H, rng, editedSince(read[0], sides[0].lv), editedSince(read[1], sides[1].lv))
 	// last: a head line over code the change left alone reads as the base line over it, whatever edited either
 	if k := SameOverSameCode([][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}, h2b, m.Added); k > 0 {
 		r.log("head: %d lines over unchanged code take the base text", k)

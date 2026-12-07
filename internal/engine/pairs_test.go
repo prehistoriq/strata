@@ -299,3 +299,50 @@ func TestWithPartners(t *testing.T) {
 		t.Fatalf("base %v, head %v", eb, eh)
 	}
 }
+
+// fixHead answers a pair prompt with one fix for its head line, and counts the prompts.
+type fixHead struct {
+	fix   string
+	asked *int
+}
+
+func (a fixHead) Ask(q string) (string, float64, error) {
+	*a.asked++
+	m := reHeadItem.FindStringSubmatch(q)
+	if m == nil {
+		return "[]", 0, nil
+	}
+	return fmt.Sprintf(`[{"line": %s, "why": "the icon is still there", "text": %q}]`, m[1], a.fix), 0, nil
+}
+
+// A pair the last verify edited into showing a name on one side only gets one more look (PR 317); a pair it did not
+// edit is left alone.
+func TestLastPairLook(t *testing.T) {
+	P, err := prompts.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := model.OpenCache(filepath.Join(t.TempDir(), "cache.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(tag string, code []string) *side {
+		return &side{tag: tag, file: "a.go", lines: code, ctx: &Ctx{Lex: golang.Language.Lexicon(), Tag: tag, Changed: map[int]bool{2: true}, FnNames: NewNames(nil), FileNames: NewNames(nil)}}
+	}
+	B := mk("base", []string{"func f() {", "\tshow(IconTap, title)", "}"})
+	H := mk("head", []string{"func f() {", "\tlead(IconTap, title)", "}"})
+	b := &Line{Text: "show tap icon and title", S: 2, E: 2}
+	h := &Line{Text: "lead showing title", S: 2, E: 2}
+	lvls := [][2][]*Line{{{b}, {h}}}
+	asked := 0
+	r := &run{Builder: &Builder{Model: fixHead{fix: "lead showing tap icon and title", asked: &asked}, Cache: cache, Prompts: P}, name: "f"}
+	rng := map[string][2]int{"base": {1, 3}, "head": {1, 3}}
+	r.lastPairLook(lvls, nil, nil, B, H, rng, map[*Line]bool{}, map[*Line]bool{})
+	if asked != 0 {
+		t.Fatalf("asked %d times about a pair the check did not edit", asked)
+	}
+	r.lastPairLook(lvls, nil, nil, B, H, rng, map[*Line]bool{b: true}, map[*Line]bool{})
+	if got := h.Text; got != "lead showing tap icon and title" {
+		t.Errorf("head reads %q", got)
+	}
+}
