@@ -195,6 +195,14 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 					l.Text, l.Plain = dropKey(l.Text, k[1]), true
 					continue
 				}
+				if k := reValueProblem.FindStringSubmatch(p); k != nil {
+					l.Text, l.Plain = dropValue(l.Text, k[1], k[2]), true
+					continue
+				}
+				if k := reArgProblem.FindStringSubmatch(p); k != nil {
+					l.Text, l.Plain = dropArg(l.Text, k[2], k[1]), true
+					continue
+				}
 				m := reCallsProblem.FindStringSubmatch(p)
 				if m == nil {
 					continue

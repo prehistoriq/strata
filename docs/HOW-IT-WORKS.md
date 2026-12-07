@@ -237,7 +237,9 @@ After all retries, the builder applies these repairs in this order:
 1. A code-like name that is not in the code becomes plain words. For example, `parseHeaders(a, b)` becomes
    `parse headers of a, b`.
 2. An invented call, `f(args)` where the code under the line never calls `f`, becomes `f of args`. An object key
-   that the code under the line does not write as a key leaves its `{…}`.
+   that the code under the line does not write as a key leaves its `{…}`. A `key: value` whose value the code
+   never gives that key becomes the bare key, and an argument that no call of `f` passes leaves `f(…)`; a call left
+   with no arguments reads `f(…)`.
 3. A dropped operator is added as a comment, for example `# !opts.dryRun`.
 4. A changed value or name that the line does not show is added as a comment, for example `# DEFAULT_TIMEOUT`.
 5. In a changed group, one side can show a name that the other side hides. If the unchanged code of both sides

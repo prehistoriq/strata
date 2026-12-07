@@ -112,7 +112,7 @@ but not always easy to read. Each rule catches one kind of misreading:
 | Real names | code-like names exist in the code | turn the name into plain words |
 | Changed names | a line over changed code names what was added or removed, by name new to the function | append `# +name` |
 | Changed spans | a value that changed inside a kept statement (an argument, a field, a modifier) is shown in place, with its key tokens | append the value |
-| Own side | each side describes only its own code: no comparing words; `x = …` only if the code assigns x; `f(…)` only if the code under the line calls f; a key in `{…}` only if the code writes it as a key; "return" only over a top-level return | invented call becomes plain words; invented key is dropped |
+| Own side | each side describes only its own code: no comparing words; `x = …` only if the code assigns x; `f(…)` only if the code under the line calls f; a key in `{…}` only if the code writes it as a key, and `key: value` only with a value the code gives it; `f(a)` only if a call of f passes a; "return" only over a top-level return | invented call becomes plain words; invented key is dropped; invented value or argument is dropped |
 | Operators | a name from changed code keeps the operator that gives it meaning: `!x`, `x if defined`, `a ?? b`; a `??` written must exist in the code | append the code form |
 | Other version's values | a line does not show a value only the other version has | — (retry) |
 | Earlier wording | a line rewritten from an earlier build keeps its words | keep the earlier line |

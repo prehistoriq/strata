@@ -108,6 +108,12 @@ func honestProblems(x *lang.Lexicon, text string, code []string) []string {
 	for _, k := range InventedKeys(x, text, code) {
 		problems = append(problems, fmt.Sprintf(`shows the key "%s", which the code under it does not write as a key; show only its real keys`, k))
 	}
+	for _, kv := range InventedValues(x, text, code) {
+		problems = append(problems, fmt.Sprintf(`shows "%s: %s", but the code under it does not give %s that value; show the key alone or its real value`, kv[0], kv[1], kv[0]))
+	}
+	for _, fa := range InventedArgs(x, text, code) {
+		problems = append(problems, fmt.Sprintf(`passes "%s" to "%s(…)", but the code under it never does; show only the arguments the code passes`, fa[1], fa[0]))
+	}
 	return problems
 }
 
@@ -170,4 +176,200 @@ func OutOfOrder(x *lang.Lexicon, text string, code []string) (first, second stri
 		last, lastName = loc[0], name
 	}
 	return "", ""
+}
+
+// reCodeRef is a value or an argument written as code: a name or a dotted chain. Anything else ("text about
+// repo", "…") is a description, and is not checked against the code.
+var reCodeRef = regexp.MustCompile(`^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*$`)
+
+// balanced is s from 0 up to the first sep at depth 0 that closes nothing open: the end of one argument or one
+// value. Quotes are skipped whole.
+func balanced(s string, stop func(c byte) bool) string {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '"' || c == '\'' || c == '`':
+			if j := strings.IndexByte(s[i+1:], c); j >= 0 {
+				i += j + 1
+			}
+		case c == '(' || c == '[' || c == '{':
+			depth++
+		case (c == ')' || c == ']' || c == '}') && depth > 0:
+			depth--
+		case depth == 0 && stop(c):
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// hasRef reports that code names ref: a dotted ref as written, a plain one as a whole word or one camelCase part
+// of a name ("act" in actOf), never inside another word ("repo" is not in "repository").
+func hasRef(code, ref string) bool {
+	if strings.Contains(ref, ".") {
+		return regexp.MustCompile(`(?:^|[^\w$])` + regexp.QuoteMeta(ref) + `(?:[^\w$]|$)`).MatchString(code)
+	}
+	return HasTok(codeWords(code), strings.ToLower(ref))
+}
+
+// codeValues is the value text of each key: … the code writes, up to the comma or brace that ends it.
+func codeValues(code, key string) []string {
+	var out []string
+	re := regexp.MustCompile(`(?:^|[^\w$.])` + regexp.QuoteMeta(key) + `\s*\??\s*:`)
+	for _, m := range re.FindAllStringIndex(code, -1) {
+		rest := strings.TrimLeft(code[m[1]:], " \t\n")
+		out = append(out, balanced(rest, func(c byte) bool { return c == ',' || c == '}' || c == ']' || c == ')' || c == ';' }))
+	}
+	return out
+}
+
+// InventedValues is the key: value items a line shows inside {…} whose value is a name the code does not write
+// for that key: "{username: repo}" over code that writes username: "Prehistoriq".
+func InventedValues(x *lang.Lexicon, text string, code []string) [][2]string {
+	t := reTextQuoted.ReplaceAllString(text, `""`)
+	plain := plainCode(x, code)
+	var out [][2]string
+	for _, m := range reTextBraces.FindAllStringSubmatch(t, -1) {
+		for _, item := range strings.Split(m[2], ",") {
+			k, v, ok := strings.Cut(item, ":")
+			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+			if !ok || !reCodeRef.MatchString(k) || !reCodeRef.MatchString(v) || x.Keywords[v] {
+				continue
+			}
+			vals := codeValues(plain, k)
+			if len(vals) == 0 {
+				continue // InventedKeys names the key
+			}
+			found := false
+			for _, cv := range vals {
+				if hasRef(cv, v) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				out = append(out, [2]string{k, v})
+			}
+		}
+	}
+	return out
+}
+
+// codeArgs is the argument text of each call of name in code; a method's receiver counts as an argument, so
+// "join(a, b)" reads [a, b].join("\n") as written.
+func codeArgs(code, name string) []string {
+	var out []string
+	re := regexp.MustCompile(`(?:^|[^\w$])(` + regexp.QuoteMeta(name) + `)\s*!?\s*(?:\?\.)?\s*(?:<[^()\n]*>)?\s*\(`)
+	for _, m := range re.FindAllStringSubmatchIndex(code, -1) {
+		args := balanced(code[m[1]:], func(c byte) bool { return c == ')' })
+		out = append(out, receiver(code[:m[2]])+" "+args)
+	}
+	return out
+}
+
+// receiver is the expression before ".name" at the end of s: a chain of names, calls and bracketed parts, or ""
+// when s does not end in ".".
+func receiver(s string) string {
+	switch {
+	case strings.HasSuffix(s, "?."):
+		s = s[:len(s)-2]
+	case strings.HasSuffix(s, "."):
+		s = s[:len(s)-1]
+	default:
+		return ""
+	}
+	isName := func(c byte) bool {
+		return c == '_' || c == '$' || c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'z'
+	}
+	i := len(s) - 1
+	for i >= 0 {
+		switch c := s[i]; {
+		case c == ')' || c == ']':
+			depth := 0
+			for ; i >= 0; i-- {
+				if s[i] == ')' || s[i] == ']' {
+					depth++
+				} else if s[i] == '(' || s[i] == '[' {
+					if depth--; depth == 0 {
+						break
+					}
+				}
+			}
+			i--
+		case isName(c) || c == '.' || c == '!' || c == '?':
+			i--
+		default:
+			return s[i+1:]
+		}
+	}
+	return s[max(i+1, 0):]
+}
+
+// InventedArgs is the arguments a line gives a real call that no call of it in the code under the line passes:
+// "notifySubject(repo, owner)" over code that calls notifySubject(line). Only an argument written as a name is
+// checked; "f(the user's line)" describes, and passes.
+func InventedArgs(x *lang.Lexicon, text string, code []string) [][2]string {
+	t := reTextQuoted.ReplaceAllString(text, `""`)
+	plain := plainCode(x, code)
+	var out [][2]string
+	for _, m := range reTextCall.FindAllStringSubmatchIndex(t, -1) {
+		name := lastPart(strings.ReplaceAll(t[m[2]:m[3]], "?.", "."))
+		if name == "" || pseudoWords[strings.ToLower(name)] || x.Keywords[name] {
+			continue
+		}
+		calls := codeArgs(plain, name)
+		if len(calls) == 0 {
+			continue // InventedCalls names the call
+		}
+		for _, a := range strings.Split(balanced(t[m[1]:], func(c byte) bool { return c == ')' }), ",") {
+			a = strings.TrimSpace(a)
+			if !reCodeRef.MatchString(a) || x.Keywords[a] {
+				continue
+			}
+			found := false
+			for _, ca := range calls {
+				if hasRef(ca, a) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				out = append(out, [2]string{t[m[2]:m[3]], a})
+			}
+		}
+	}
+	return out
+}
+
+var (
+	reValueProblem = regexp.MustCompile(`^shows "([^"]+): ([^"]+)",`)
+	reArgProblem   = regexp.MustCompile(`^passes "([^"]+)" to "([^"]+)\(`)
+)
+
+// dropValue writes key: value as the bare key, as the code's own key: "{username: repo}" becomes "{username}".
+func dropValue(text, key, value string) string {
+	re := regexp.MustCompile(`([{,]\s*)` + regexp.QuoteMeta(key) + `\s*:\s*` + regexp.QuoteMeta(value) + `(\s*[,}])`)
+	return re.ReplaceAllString(text, "${1}"+key+"${2}")
+}
+
+// dropArg takes arg out of the arguments of the call fn in text; a call left with none shows "…".
+func dropArg(text, fn, arg string) string {
+	re := regexp.MustCompile(regexp.QuoteMeta(fn) + `\(`)
+	loc := re.FindStringIndex(text)
+	if loc == nil {
+		return text
+	}
+	inner := balanced(text[loc[1]:], func(c byte) bool { return c == ')' })
+	var keep []string
+	for _, a := range strings.Split(inner, ",") {
+		if strings.TrimSpace(a) != arg {
+			keep = append(keep, strings.TrimSpace(a))
+		}
+	}
+	args := strings.Join(keep, ", ")
+	if args == "" {
+		args = "…"
+	}
+	return text[:loc[1]] + args + text[loc[1]+len(inner):]
 }
