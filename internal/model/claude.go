@@ -40,10 +40,15 @@ func (c *Claude) Key() string {
 
 // Args are the CLI arguments for one call: no tools, no saved session, JSON out, and a lean start: no Claude Code
 // system prompt, no settings, MCP servers or slash commands (about 2 s and 30k input tokens less per call).
+// Low effort halves Haiku's thinking, which was most of its output and its latency, at the same rule pass rate.
 func Args(model, system string) []string {
 	return []string{"-p", "--model", model, "--tools", "", "--no-session-persistence", "--output-format", "json",
-		"--system-prompt", system, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"}
+		"--system-prompt", system, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
+		"--effort", "low"}
 }
+
+// noCache turns off prompt caching: every prompt differs, so the cache is written at twice the input price and never read.
+const noCache = "DISABLE_PROMPT_CACHING=1"
 
 // claudeFatal are the parts of the CLI's messages (2.1.333) about an error that every call gets: no login or key, no
 // credit, a limit of the plan, no such model. claudeBad are those about one prompt.
@@ -76,6 +81,7 @@ func claudeKind(s string, status int) Kind {
 func (c *Claude) Ask(ctx context.Context, r Request) (Answer, error) {
 	cmd := exec.CommandContext(ctx, "claude", Args(c.Name(), r.System)...)
 	cmd.WaitDelay = pipeWait
+	cmd.Env = append(os.Environ(), noCache)
 	if c.Dir != "" {
 		os.MkdirAll(c.Dir, 0o755)
 		cmd.Dir = c.Dir
