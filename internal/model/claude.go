@@ -41,6 +41,7 @@ func (c *Claude) Key() string {
 // Args are the CLI arguments for one call: no tools, no saved session, JSON out, and a lean start: no Claude Code
 // system prompt, no settings, MCP servers or slash commands (about 2 s and 30k input tokens less per call).
 // Low effort halves Haiku's thinking, which was most of its output and its latency, at the same rule pass rate.
+// It applies to every model; only Haiku was measured.
 func Args(model, system string) []string {
 	return []string{"-p", "--model", model, "--tools", "", "--no-session-persistence", "--output-format", "json",
 		"--system-prompt", system, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
