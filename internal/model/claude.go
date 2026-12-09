@@ -114,7 +114,11 @@ func (c *Claude) Ask(ctx context.Context, r Request) (Answer, error) {
 	case cmd.ProcessState == nil: // it did not start: no CLI, or not one that runs
 		return Answer{}, &Error{Kind: Fatal, Err: fmt.Errorf("claude: %w", runErr)}
 	case runErr != nil:
-		return Answer{}, &Error{Kind: Transient, Cost: j.Cost, Began: true, Err: fmt.Errorf("claude: %v: %s", runErr, strings.TrimSpace(errb.String()))}
+		kind := Transient
+		if strings.Contains(errb.String(), "unknown option") { // a CLI too old for Args: every call gets it
+			kind = Fatal
+		}
+		return Answer{}, &Error{Kind: kind, Cost: j.Cost, Began: true, Err: fmt.Errorf("claude: %v: %s", runErr, strings.TrimSpace(errb.String()))}
 	case jsonErr != nil:
 		return Answer{}, &Error{Kind: Bad, Began: true, Err: fmt.Errorf("claude: answer is not JSON: %v", jsonErr)}
 	}
