@@ -78,7 +78,8 @@ func InventedCalls(x *lang.Lexicon, text string, code []string) []string {
 // component prop: key: …, { key, … }, key = …, key={…}.
 func hasKey(code, key string) bool {
 	q := regexp.QuoteMeta(key)
-	re := regexp.MustCompile(`(?m)(?:^|[^\w$.])` + q + `\s*\??\s*:|(?:^|[^$\w]\{|,)\s*(?:\.\.\.)?` + q + `\s*(?:,|\}|$)|(?:^|[^\w$.])` + q + `\s*=[^=>]`)
+	// a quoted key ("repo": r) is how Python, Go and JSON write one
+	re := regexp.MustCompile(`(?m)(?:^|[^\w$.])` + q + `\s*\??\s*:|(?:^|[^\w$.])["']` + q + `["']\s*:|(?:^|[^$\w]\{|,)\s*(?:\.\.\.)?` + q + `\s*(?:,|\}|$)|(?:^|[^\w$.])` + q + `\s*=[^=>]`)
 	return re.MatchString(code)
 }
 
@@ -94,12 +95,19 @@ func InventedKeys(x *lang.Lexicon, text string, code []string) []string {
 			if k == nil || x.Keywords[k[1]] {
 				continue
 			}
-			if !hasKey(plain, k[1]) {
+			// a bare {label} over {item.label} shows the value the code reads, not a key it writes
+			bare := !strings.Contains(item, ":")
+			if !hasKey(plain, k[1]) && !(bare && hasMember(plain, k[1])) {
 				out = append(out, k[1])
 			}
 		}
 	}
 	return out
+}
+
+// hasMember reports that code reads name as a member, outside its strings: item.label, item?.label.
+func hasMember(code, name string) bool {
+	return regexp.MustCompile(`[\w$\])]\??\.` + regexp.QuoteMeta(name) + `(?:[^\w$]|$)`).MatchString(namesOnly(code))
 }
 
 // honestProblems is OwnSide's part for calls and keys.
@@ -228,7 +236,7 @@ func hasRef(code, ref string) bool {
 // codeValues is the value text of each key: … the code writes, up to the comma or brace that ends it.
 func codeValues(code, key string) []string {
 	var out []string
-	re := regexp.MustCompile(`(?:^|[^\w$.])` + regexp.QuoteMeta(key) + `\s*\??\s*:`)
+	re := regexp.MustCompile(`(?:^|[^\w$.])(?:` + regexp.QuoteMeta(key) + `|["']` + regexp.QuoteMeta(key) + `["'])\s*\??\s*:`)
 	for _, m := range re.FindAllStringIndex(code, -1) {
 		rest := strings.TrimLeft(code[m[1]:], " \t\n")
 		out = append(out, balanced(rest, func(c byte) bool { return c == ',' || c == '}' || c == ']' || c == ')' || c == ';' }))

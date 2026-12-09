@@ -156,9 +156,20 @@ func SpansOf(x *lang.Lexicon, hunks []levels.Hunk, baseLines, headLines []string
 		}
 		olds, news := hunkLines(x, h.Os, h.Oc, baseLines), hunkLines(x, h.Ns, h.Nc, headLines)
 		pairs := hunkPairs(x, olds, news, baseLines, headLines)
-		// the tokens of the lines a hunk left without a pair, each side: a token a paired line lost or gained that
-		// sits on such a line on the other side moved there (a line split or joined), it did not change
-		loose := map[string]map[string]bool{"base": {}, "head": {}}
+		// the tokens of each line a hunk left without a pair, each side: a token a paired line lost or gained that
+		// sits on such a line next to its partner (a run of unpaired lines right above or below it) moved there, a
+		// line split or joined; the same token on an unpaired line elsewhere in the hunk is another change
+		loose := map[string]map[int]map[string]bool{"base": {}, "head": {}}
+		near := func(side string, ln int, tok string) bool {
+			for _, step := range []int{-1, 1} {
+				for k := ln + step; loose[side][k] != nil; k += step {
+					if loose[side][k][tok] {
+						return true
+					}
+				}
+			}
+			return false
+		}
 		// a line left without a pair in a hunk that changed both sides: its span is what the other side of the
 		// hunk does not have
 		for _, side := range []string{"base", "head"} {
@@ -184,8 +195,9 @@ func SpansOf(x *lang.Lexicon, hunks []levels.Hunk, baseLines, headLines []string
 				if paired[n] {
 					continue
 				}
+				loose[side][n] = map[string]bool{}
 				for _, w := range splitToks(x, lineAt(lines, n)) {
-					loose[side][w] = true
+					loose[side][n][w] = true
 				}
 				var t []string
 				for _, w := range filter(splitToks(x, lineAt(lines, n)), vis) {
@@ -222,8 +234,8 @@ func SpansOf(x *lang.Lexicon, hunks []levels.Hunk, baseLines, headLines []string
 			i, j := 0, 0
 			var ra, rb []string
 			flush := func() {
-				a := filter(filter(ra, vis), func(x string) bool { return !js.Contains(B, x) && !loose["head"][x] })
-				b := filter(filter(rb, vis), func(x string) bool { return !js.Contains(A, x) && !loose["base"][x] })
+				a := filter(filter(ra, vis), func(x string) bool { return !js.Contains(B, x) && !near("head", n, x) })
+				b := filter(filter(rb, vis), func(x string) bool { return !js.Contains(A, x) && !near("base", o, x) })
 				if len(a) > 0 {
 					var t []string
 					for _, w := range a {

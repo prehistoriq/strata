@@ -233,7 +233,11 @@ func (r *run) askPairs(pairs []pairShown, lvls [][2][]*Line, B, H *side, rng map
 		if it.S == H {
 			side = 1
 		}
-		if why := pairFixWrong(l, t, it.S, lvls[it.level-1][side], it.other); why != "" {
+		why := correctionBreaks(it.S, l, t, it.level)
+		if why == "" {
+			why = pairFixWrong(l, t, it.S, lvls[it.level-1][side], it.other)
+		}
+		if why != "" {
 			r.log("pairs %s [%d-%d]: kept %q, not %q (%s)", it.S.tag, l.S, l.E, l.Text, t, why)
 			refused[l] = strconv.Quote(t) + ", because " + why
 			continue

@@ -249,20 +249,7 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 			}
 		}
 	}
-	// stale names, guaranteed on the new version: a code name only the old code has leaves the line
-	for _, ls := range lv {
-		for _, l := range ls {
-			for range 4 {
-				ps := StaleProblems(S.tag, []*Line{l}, []*Line{{S: l.S, E: l.E}}, S.lines, S.ctx.OtherText)
-				m := reStaleProblem.FindStringSubmatch(strings.Join(ps, "\n"))
-				// a plain word ("every minute") may describe the new code too: only a code name is taken out
-				if m == nil || !reCodeName.MatchString(m[1]) {
-					break
-				}
-				l.Text, l.Plain = dropWord(l.Text, m[1]), true
-			}
-		}
-	}
+	dropStale(S, lv)
 	// operators, guaranteed: a line that still drops one gets the code form as a comment
 	for _, ls := range lv {
 		for _, l := range ls {
@@ -283,6 +270,45 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 	EnforceNames(S.ctx, S.lines, lv[2], 2)
 	EnforceNames(S.ctx, S.lines, lv[1], 1)
 	EnforceNames(S.ctx, S.lines, lv[0], 1)
+}
+
+// dropStale is repair's guarantee on stale names: on the new version, a code name only the old code has leaves
+// the line.
+func dropStale(S *side, lv [3][]*Line) {
+	// stale names, guaranteed on the new version: a code name only the old code has leaves the line. The check
+	// reads the line's own range, which stops where a parent's children start; a name the new function still has
+	// anywhere ("<ul> of pullRequests" over a .map on the child lines) is not stale, and stays
+	fs, fe := 0, 0
+	for _, ls := range lv {
+		for _, l := range ls {
+			if l.S >= 1 && (fs == 0 || l.S < fs) {
+				fs = l.S
+			}
+			fe = max(fe, l.E)
+		}
+	}
+	fnCode := strings.ToLower(text(S.lines, fs, fe))
+	for _, ls := range lv {
+		for _, l := range ls {
+			for range 4 {
+				ps := StaleProblems(S.tag, []*Line{l}, []*Line{{S: l.S, E: l.E}}, S.lines, S.ctx.OtherText)
+				m := reStaleProblem.FindStringSubmatch(strings.Join(ps, "\n"))
+				// a plain word ("every minute") may describe the new code too: only a code name is taken out
+				if m == nil || !reCodeName.MatchString(m[1]) || fs > 0 && inCode(fnCode, strings.ToLower(m[1])) {
+					break
+				}
+				l.Text, l.Plain = dropWord(l.Text, m[1]), true
+			}
+		}
+	}
+}
+
+// inCode reports name in lower-cased code: a dotted chain as written, else a whole word.
+func inCode(code, name string) bool {
+	if strings.Contains(name, ".") {
+		return strings.Contains(code, name)
+	}
+	return HasTok(code, name)
 }
 
 // fixOwn makes the repair for one of OwnSide's problems on l, and reports that it is one repair knows.

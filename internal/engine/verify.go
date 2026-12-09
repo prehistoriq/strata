@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/prehistoriq/strata/internal/js"
 )
 
 // reEcho is the label the prompt puts before a line ("3. L2 [38-71] "), when an answer copies it into the text.
@@ -79,6 +81,12 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 		r.Cache.Put(key, found)
 	}
 	ok = true
+	level := map[*Line]int{}
+	for k, ls := range lv {
+		for _, l := range ls {
+			level[l] = k + 1
+		}
+	}
 	for _, f := range found {
 		if f.Line < 1 || f.Line > len(lines) {
 			continue
@@ -95,6 +103,10 @@ func (r *run) verify(S *side, lv [3][]*Line, only map[*Line]bool) {
 		}
 		if only != nil {
 			t = PlainWords(t, S.ctx)
+		}
+		if why := correctionBreaks(S, l, t, level[l]); why != "" {
+			r.log("verify %s [%d-%d]: kept %q, not %q (%s)", S.tag, l.S, l.E, l.Text, t, why)
+			continue
 		}
 		r.log("verify %s [%d-%d]: %q -> %q (%s)", S.tag, l.S, l.E, l.Text, t, f.Why)
 		l.Text = t
@@ -160,4 +172,30 @@ func verifyLines(lv [3][]*Line, only map[*Line]bool) (lines []*Line, shown []str
 		}
 	}
 	return
+}
+
+// levelMax is the longest text LineRules lets each level's lines have (its limit and slack); level 3 is the phrase
+// limit.
+var levelMax = map[int]int{1: 56 + 8, 2: 70 + 8, 3: 55}
+
+// correctionBreaks says why a model correction t of line l, at level (1 to 3), breaks a rule the line's first
+// text was held to, or "": verify and the pair check run after repair, so nothing would catch it later. Each rule
+// counts only where the line kept it before, so a correction is never refused for a problem it did not bring.
+func correctionBreaks(S *side, l *Line, t string, level int) string {
+	if m, ok := levelMax[level]; ok && js.Len(t) > m && js.Len(t) > js.Len(l.Text) {
+		return fmt.Sprintf("%d characters, over the level's %d", js.Len(t), m)
+	}
+	if strings.Contains(t, ";") && !strings.Contains(l.Text, ";") {
+		return `chains steps with ";"`
+	}
+	if reReturnWord.MatchString(l.Text) && !reReturnWord.MatchString(t) {
+		return "hides the return"
+	}
+	if reThrowWord.MatchString(l.Text) && !reThrowWord.MatchString(t) {
+		return "hides the throw"
+	}
+	if S != nil && S.ctx != nil && l.S >= 1 && len(OwnSide(S.ctx, t, S.lines, l.S, l.E)) > len(OwnSide(S.ctx, l.Text, S.lines, l.S, l.E)) {
+		return "names what its code does not have"
+	}
+	return ""
 }

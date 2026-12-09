@@ -285,10 +285,6 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 		}
 		at := [2]int{l.S, l.E}
 		text := shown[at]
-		// a line its siblings name things for is as settled as one with its own comment: a rebuild keeps it
-		if count[at] > 1 {
-			l.Named = true
-		}
 		// changed spans first: the value as it is on this side, no +/−
 		under, missing := MissingSpans(ctx.Lex, ctx.Spans, text, l.S, l.E)
 		ks := 1
@@ -317,6 +313,16 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 			if Mentions(text, t) {
 				have = append(have, t)
 			}
+		}
+		// a line whose siblings show a changed name or span for it is as settled as one with its own comment: a
+		// rebuild keeps it. One that leans on no sibling keeps every check a rebuild makes
+		if count[at] > 1 && !l.Named {
+			_, own := MissingSpans(ctx.Lex, ctx.Spans, l.Text, l.S, l.E)
+			leans := len(own) > len(missing)
+			for _, t := range req {
+				leans = leans || Mentions(text, t) && !Mentions(l.Text, t)
+			}
+			l.Named = leans
 		}
 		if len(have) < k {
 			sign := "+"
