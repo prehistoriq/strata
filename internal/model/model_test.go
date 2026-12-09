@@ -37,6 +37,7 @@ func TestAskNoCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("DISABLE_PROMPT_CACHING", "0") // Ask must override an inherited value
 	a, err := (&Claude{Model: "haiku"}).Ask(context.Background(), Request{Prompt: "x"})
 	if err != nil || a.Text != "1" {
 		t.Errorf("got %q %v, want caching off", a.Text, err)
@@ -223,7 +224,7 @@ func TestAskUnknownOption(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, err := (&Claude{Model: "haiku"}).Ask(context.Background(), Request{Prompt: "x"})
 	var e *Error
-	if !errors.As(err, &e) || e.Kind != Fatal {
-		t.Errorf("got %v, want Fatal", err)
+	if !errors.As(err, &e) || e.Kind != Fatal || e.Began {
+		t.Errorf("got %v, want Fatal before any API call", err)
 	}
 }
