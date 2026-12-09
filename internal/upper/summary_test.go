@@ -988,6 +988,8 @@ func TestFunctionLineOverclaims(t *testing.T) {
 		"Only the comment above `factsOf` changed.": "The comment above `factsOf` changed.",
 		"It returns `x` directly.":                  "It returns `x`.",
 		"`onlyOnce` is just set.":                   "`onlyOnce` is set.",
+		// the condition "only if" stays; the later overclaim goes
+		"Retries only if `ok` is false, and returns only the token.": "Retries only if `ok` is false, and returns the token.",
 	} {
 		if got := unclaim(in); got != want {
 			t.Errorf("unclaim(%q) = %q, want %q", in, got, want)

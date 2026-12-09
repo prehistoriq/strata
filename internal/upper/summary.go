@@ -1103,6 +1103,15 @@ var (
 
 // overclaim is the first word of a Functions line that claims nothing else is there, or "".
 func overclaim(text string) string {
+	if at := overclaimAt(text); at != nil {
+		return maskTicks(text)[at[0]:at[1]]
+	}
+	return ""
+}
+
+// overclaimAt is where overclaim's word stands in text, or nil: unclaim takes out that word and no other ("only
+// if" earlier in the sentence is a condition, and stays).
+func overclaimAt(text string) []int {
 	t := maskTicks(text)
 	for _, m := range reOverclaim.FindAllStringIndex(t, -1) {
 		w := t[m[0]:m[1]]
@@ -1115,27 +1124,17 @@ func overclaim(text string) string {
 		if reOnlyIf.MatchString(rest) || reOnlyIf.MatchString(prev+" "+w) {
 			continue
 		}
-		return w
+		return m
 	}
-	return ""
+	return nil
 }
 
 // unclaim takes each overclaiming word out of a sentence ("Only the comment changed." reads "The comment
 // changed."): what is left says less, and still holds, where dropping the sentence would leave the one after it
 // pointing at nothing ("It now begins: …").
 func unclaim(sen string) string {
-	for w := overclaim(sen); w != ""; w = overclaim(sen) {
-		t := maskTicks(sen)
-		var at []int
-		for _, m := range reOverclaim.FindAllStringIndex(t, -1) {
-			if t[m[0]:m[1]] == w {
-				at = m
-				break
-			}
-		}
-		if at == nil {
-			return sen
-		}
+	for at := overclaimAt(sen); at != nil; at = overclaimAt(sen) {
+		w := maskTicks(sen)[at[0]:at[1]]
 		head, tail := strings.TrimRight(sen[:at[0]], " "), strings.TrimLeft(sen[at[1]:], " ")
 		if strings.TrimSpace(head) == "" && tail != "" && unicode.IsUpper([]rune(w)[0]) {
 			r := []rune(tail)
