@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/prehistoriq/strata/internal/diff"
 	"github.com/prehistoriq/strata/internal/js"
 	"github.com/prehistoriq/strata/internal/lang"
 	"github.com/prehistoriq/strata/internal/levels"
@@ -66,6 +67,14 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 	BS.ctx = &Ctx{Lex: lex, Tag: "base", Changed: m.Deleted, OtherNames: CodeNames(lex, hT), OtherLits: LiteralsOf(lex, hT), FnNames: CodeNames(lex, bT), FileNames: RawNames(strings.Join(BS.lines, "\n")), OtherText: hT, HunkOther: Rule3Other(lex, b.Rule3, m.Hunks, textOf, "base", rng), Spans: spans.Base, OtherSpans: spans.Head}
 
 	bSlots, hSlots, p2b := alikeSkeletons(in.Base, in.Head, bfn, hfn, BS, H, m)
+	H.base, H.toBase = BS, map[int]int{}
+	for n := hfn.S; n <= hfn.E; n++ {
+		if x, ok := m.HeadToBase[n]; ok && x != 0 {
+			H.toBase[n] = x
+		} else if x, ok := p2b[n]; ok {
+			H.toBase[n] = x
+		}
+	}
 	if err := r.phraseSlots(BS, bSlots, nil); err != nil {
 		return nil, err
 	}
@@ -84,6 +93,9 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 		S  *side
 		lv [3][]*Line
 	}{{BS, [3][]*Line{b1, b2, b3}}, {H, [3][]*Line{h1, h2, h3}}}
+	r.verify(sides[0].S, sides[0].lv, nil)
+	r.verify(sides[1].S, sides[1].lv, nil)
+	checked := [2]map[*Line]string{textsOf(sides[0].lv), textsOf(sides[1].lv)}
 	r.repair(sides[0].S, sides[0].lv)
 	r.repair(sides[1].S, sides[1].lv)
 
@@ -112,7 +124,23 @@ func (b *Builder) Build(in Input) (*levels.Data, error) {
 		}
 		return false
 	}
-	aligned := AlignWording(lex, [][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}, &levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}, below, BS.lines, H.lines)
+	pairs := [][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}
+	aligned := AlignWording(lex, pairs, &levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}, below, BS.lines, H.lines)
+	// a difference between the two sides' words is read as a change: one the code did not make is corrected
+	r.checkPairs(pairs, below, diff.CorrFrom(&levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}), BS, H, rng)
+	// the repairs, the alignment and the pair check edit text the check has read: what they changed is read
+	// again, as shown
+	// with each edited line its pair on the other side: a fix the check makes on one side only would read as a
+	// change (PR 302: verify took span and className off the new <Top> row and left them on the old one)
+	eb, eh := withPartners(pairs, below, diff.CorrFrom(&levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}), editedSince(checked[0], sides[0].lv), editedSince(checked[1], sides[1].lv))
+	read := [2]map[*Line]string{textsOf(sides[0].lv), textsOf(sides[1].lv)}
+	r.verify(sides[0].S, sides[0].lv, eb)
+	r.verify(sides[1].S, sides[1].lv, eh)
+	r.lastPairLook(pairs, below, diff.CorrFrom(&levels.Data{Hunks: m.Hunks, H2B: h2b, P2B: p2b}), BS, H, rng, editedSince(read[0], sides[0].lv), editedSince(read[1], sides[1].lv))
+	// last: a head line over code the change left alone reads as the base line over it, whatever edited either
+	if k := SameOverSameCode([][2][]*Line{{b1, h1}, {b2, h2}, {b3, h3}}, h2b, m.Added); k > 0 {
+		r.log("head: %d lines over unchanged code take the base text", k)
+	}
 
 	d := &levels.Data{
 		File: in.File, Fn: in.Name, PR: levels.PR(in.PR), Rule3: b.Rule3, MovedFrom: movedFrom,
@@ -164,6 +192,31 @@ func sortedKeys(m map[int]bool) []int {
 
 var reCallsProblem = regexp.MustCompile(`^calls "([^"]+)\(\.\.\.\)"`)
 
+var (
+	reStaleProblem = regexp.MustCompile(`names "([^"]+)", which only the old version has`)
+	// reCodeName is a name only code writes: a.b, snake_case or camelCase
+	reCodeName   = regexp.MustCompile(`[.\w$]\.[\w$]|_|[a-z0-9][A-Z]`)
+	reSpaces     = regexp.MustCompile(`\s{2,}`)
+	reSpaceComma = regexp.MustCompile(`\s+,|,(?:\s*,)+`)
+	reOpenComma  = regexp.MustCompile(`([(\[{])\s*,\s*`)
+	reCommaClose = regexp.MustCompile(`\s*,\s*([)\]}])`)
+)
+
+// dropWord takes word out of text where it stands whole: an item of a list ("a, word, b") leaves with its comma,
+// and a word inside a phrase ("set error to word if live") becomes "…", so the phrase does not read as another
+// one. It tidies the spaces and commas it leaves.
+func dropWord(text, word string) string {
+	q := regexp.QuoteMeta(word)
+	item := regexp.MustCompile(`(^|[,([{]\s*)` + q + `(\s*(?:[,)\]}]|$))`)
+	for item.MatchString(text) {
+		text = item.ReplaceAllString(text, "$1$2")
+	}
+	text = regexp.MustCompile(`(^|[^\w$.])`+q+`([^\w$]|$)`).ReplaceAllString(text, "$1…$2")
+	text = reSpaceComma.ReplaceAllString(reSpaces.ReplaceAllString(text, " "), ",")
+	text = reOpenComma.ReplaceAllString(reCommaClose.ReplaceAllString(text, "$1"), "$1")
+	return strings.Trim(strings.TrimSpace(text), ",")
+}
+
 // repair applies the guarantees that hold after all retries: no invented names, no invented calls, no dropped
 // operators, and the changed names and spans shown (as a comment when the text still leaves them out).
 func (r *run) repair(S *side, lv [3][]*Line) {
@@ -175,25 +228,28 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 			}
 		}
 	}
-	// own side, guaranteed for calls: "x = f(args)" where the code under it never calls f becomes "x = f of args"
+	// own side, guaranteed for calls and keys: "f(args)" where the code under it never calls f becomes "f of args",
+	// and a key the object under it does not have leaves its {…}
 	for _, ls := range lv {
 		for _, l := range ls {
 			if l.Fixed {
 				continue
 			}
-			for _, p := range OwnSide(S.ctx, l.Text, S.lines, l.S, l.E) {
-				m := reCallsProblem.FindStringSubmatch(p)
-				if m == nil {
-					continue
+			// each fix is made on the text as the one before left it: the problems are found again after each
+			for range 8 {
+				before := l.Text
+				for _, p := range OwnSide(S.ctx, l.Text, S.lines, l.S, l.E) {
+					if r.fixOwn(S, l, p) && l.Text != before {
+						break
+					}
 				}
-				re := regexp.MustCompile(regexp.QuoteMeta(m[1]) + `\s*\(([^()]*)\)`)
-				if loc := re.FindStringSubmatchIndex(l.Text); loc != nil {
-					l.Text = l.Text[:loc[0]] + lastPart(m[1]) + " of " + l.Text[loc[2]:loc[3]] + l.Text[loc[1]:]
+				if l.Text == before {
+					break
 				}
-				l.Plain = true
 			}
 		}
 	}
+	dropStale(S, lv)
 	// operators, guaranteed: a line that still drops one gets the code form as a comment
 	for _, ls := range lv {
 		for _, l := range ls {
@@ -214,6 +270,84 @@ func (r *run) repair(S *side, lv [3][]*Line) {
 	EnforceNames(S.ctx, S.lines, lv[2], 2)
 	EnforceNames(S.ctx, S.lines, lv[1], 1)
 	EnforceNames(S.ctx, S.lines, lv[0], 1)
+}
+
+// dropStale is repair's guarantee on stale names: on the new version, a code name only the old code has leaves
+// the line.
+func dropStale(S *side, lv [3][]*Line) {
+	// stale names, guaranteed on the new version: a code name only the old code has leaves the line. The check
+	// reads the line's own range, which stops where a parent's children start; a name the new function still has
+	// anywhere ("<ul> of pullRequests" over a .map on the child lines) is not stale, and stays
+	fs, fe := 0, 0
+	for _, ls := range lv {
+		for _, l := range ls {
+			if l.S >= 1 && (fs == 0 || l.S < fs) {
+				fs = l.S
+			}
+			fe = max(fe, l.E)
+		}
+	}
+	fnCode := strings.ToLower(text(S.lines, fs, fe))
+	for _, ls := range lv {
+		for _, l := range ls {
+			for range 4 {
+				ps := StaleProblems(S.tag, []*Line{l}, []*Line{{S: l.S, E: l.E}}, S.lines, S.ctx.OtherText)
+				m := reStaleProblem.FindStringSubmatch(strings.Join(ps, "\n"))
+				// a plain word ("every minute") may describe the new code too: only a code name is taken out
+				if m == nil || !reCodeName.MatchString(m[1]) || fs > 0 && inCode(fnCode, strings.ToLower(m[1])) {
+					break
+				}
+				l.Text, l.Plain = dropWord(l.Text, m[1]), true
+			}
+		}
+	}
+}
+
+// inCode reports name in lower-cased code: a dotted chain as written, else a whole word.
+func inCode(code, name string) bool {
+	if strings.Contains(name, ".") {
+		return strings.Contains(code, name)
+	}
+	return HasTok(code, name)
+}
+
+// fixOwn makes the repair for one of OwnSide's problems on l, and reports that it is one repair knows.
+func (r *run) fixOwn(S *side, l *Line, p string) bool {
+	if k := reKeyProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = dropKey(l.Text, k[1]), true
+		return true
+	}
+	if k := reValueProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = dropValue(l.Text, k[1], k[2]), true
+		return true
+	}
+	if k := reTargetProblem.FindStringSubmatch(p); k != nil {
+		re := regexp.MustCompile(`^(\s*)` + regexp.QuoteMeta(k[2]) + `(\s*=)`)
+		l.Text, l.Plain = re.ReplaceAllString(l.Text, "${1}"+k[3]+"${2}"), true
+		return true
+	}
+	if k := reAttrValProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = strings.Replace(l.Text, k[1]+"="+k[2], k[1], 1), true
+		return true
+	}
+	if k := reUsesTextProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = strings.Replace(l.Text, "uses "+k[1], k[2], 1), true
+		return true
+	}
+	if k := reArgProblem.FindStringSubmatch(p); k != nil {
+		l.Text, l.Plain = elideArgs(l.Text, k[1], k[2], plainLines(S.ctx.Lex, slice(S.lines, l.S, l.E))), true
+		return true
+	}
+	m := reCallsProblem.FindStringSubmatch(p)
+	if m == nil {
+		return false
+	}
+	re := regexp.MustCompile(regexp.QuoteMeta(m[1]) + `\s*\(([^()]*)\)`)
+	if loc := re.FindStringSubmatchIndex(l.Text); loc != nil {
+		l.Text = l.Text[:loc[0]] + lastPart(m[1]) + " of " + l.Text[loc[2]:loc[3]] + l.Text[loc[1]:]
+	}
+	l.Plain = true
+	return true
 }
 
 var (
@@ -368,7 +502,10 @@ func (r *run) buildOneSided(in Input, bfn, hfn *lang.Fn) (*levels.Data, error) {
 	l3 := asLevel(slots)
 	l2 := r.rewrite(S, l3, max(6, jsRound(float64(len(l3))*0.55)), "P3", nil, 70)
 	l1 := r.rewrite(S, l2, max(4, jsRound(float64(len(l2))*0.45)), "P2", nil, 56)
+	r.verify(S, [3][]*Line{l1, l2, l3}, nil)
+	read := textsOf([3][]*Line{l1, l2, l3})
 	r.repair(S, [3][]*Line{l1, l2, l3})
+	r.verify(S, [3][]*Line{l1, l2, l3}, editedSince(read, [3][]*Line{l1, l2, l3}))
 	for _, ls := range [][]*Line{l1, l2, l3} {
 		for _, l := range ls {
 			l.AlignedBefore = false

@@ -79,6 +79,17 @@ func TestSummaryChecks(t *testing.T) {
 	}
 }
 
+// An element written as its tag is in the code when the code opens or closes it, with or without attributes.
+func TestSummaryTagNames(t *testing.T) {
+	c := &sumCheck{entries: map[string]*sumEntry{"F1#1": {code: "<time className={k} dateTime={d}>"}}, diff: "+      </time>\n", fnNames: "Ago"}
+	if got := strings.Join(c.problems("- `Ago` gives `<time>` and `</time>` a class. [F1#1]"), "\n"); strings.Contains(got, "not in the code") {
+		t.Errorf("a tag the code opens is taken for invented:\n%s", got)
+	}
+	if got := strings.Join(c.problems("- `Ago` gives `<timer>` a class. [F1#1]"), "\n"); !strings.Contains(got, "`<timer>` is not in the code") {
+		t.Errorf("a tag the code does not have passes:\n%s", got)
+	}
+}
+
 func TestSummaryDangling(t *testing.T) {
 	c := &sumCheck{entries: map[string]*sumEntry{}, sources: "S2 PR body:\nx"}
 	for _, bad := range []string{"- Old queued carts may be stored once more, as the authors warn in [S2].", "- Per [S2], one cart whose first try reached the server is stored again."} {
@@ -204,7 +215,7 @@ func (a *sumAnswers) Ask(string) (string, float64, error) {
 func TestBuildSummaryRetry(t *testing.T) {
 	a := &sumAnswers{list: []string{
 		"In short: The limit changes. [F1#1]\n\n## The default limit is higher\n\nNow: `o.limit ?? 20` is used. [F9#1]\n",
-		"In short: The limit changes. [F1#1]\n\n## The default limit is higher\n\nBefore: the limit was `o.limit || 10`. [F1#1]\nNow: it is `o.limit ?? 20`. [F1#1][a.ts:2]\n",
+		"In short: The limit changes. [F1#1]\n\n## The default limit is higher\n\nBefore: the limit was `o.limit || 10`. [F1#1]\nNow: it is `o.limit ?? 20`. [F1#1][a.ts:2]\n\n## Functions\n\n- F1: The default limit goes from 10 to 20. [F1#1]\n",
 	}}
 	b := builder(t, nil)
 	b.Model = a
@@ -694,7 +705,7 @@ func TestMethodNamesAndSQLComments(t *testing.T) {
 	d := fixture()
 	d.Fn = "Store.save"
 	patch := "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2 +2 @@\n-  const limit = o.limit || 10\n+  const limit = o.limit ?? 20\n"
-	ans := "In short: `Store.save` now takes a higher limit. [F1#1]\n\n## The default limit is higher\n\nNow: `Store.save` uses `o.limit ?? 20`. [F1#1]\n"
+	ans := "In short: `Store.save` now takes a higher limit. [F1#1]\n\n## The default limit is higher\n\nNow: `Store.save` uses `o.limit ?? 20`. [F1#1]\n\n## Functions\n\n- F1: The default limit goes from 10 to 20. [F1#1]\n"
 	b := builder(t, nil)
 	b.Model = &sumAnswers{list: []string{ans}}
 	s := b.BuildSummary([]*levels.Data{d}, "", patch, nil)
@@ -910,5 +921,96 @@ func TestWholeFileCitation(t *testing.T) {
 		if cs := citesOf(prose); len(cs) != 0 {
 			t.Errorf("prose read as a citation: %s", prose)
 		}
+	}
+}
+
+// The Functions section holds one line per changed function: what changed, and a reason only with its source.
+func TestFunctionLines(t *testing.T) {
+	ans := sumAnswer + "\n## Functions\n\n- F1: `cartKey` leaves `updated_at` out of the hash. [F1#1-2]\n- **F2** (`keyTest`) — tests the key. [F2#1]\n"
+	s := ParseSummary(ans)
+	if len(s.Fns) != 2 || s.Fns[0].Fn != "F1" || s.Fns[0].Text != "`cartKey` leaves `updated_at` out of the hash." || s.Fns[1].Fn != "F2" || s.Fns[1].Text != "tests the key." {
+		t.Fatalf("fns: %+v %+v", s.Fns[0], s.Fns[1])
+	}
+	if len(s.Sections) != 3 || len(s.Sections[2].Lines) != 1 {
+		t.Errorf("the Functions section is no section: %+v", s.Sections)
+	}
+	if md := s.markdown(); !strings.Contains(md, "## Functions\n\n- F1: `cartKey` leaves `updated_at` out of the hash. [F1#1-2]\n") {
+		t.Errorf("markdown:\n%s", md)
+	}
+	c := newSumCheck(map[string]*sumEntry{"F1#1": {code: "cartKey updated_at"}, "F1#2": {code: "x"}, "F2#1": {code: "y"}, "F3#1": {code: "z"}},
+		[]string{"F1#1", "F2#1", "F3#1"}, "+cartKey updated_at\n", "S2 PR body:\nthe queued copy stayed", nil)
+	got := strings.Join(c.problems(ans), "\n")
+	if !strings.Contains(got, `no line under "## Functions": F3`) || strings.Contains(got, "F1,") {
+		t.Errorf("coverage:\n%s", got)
+	}
+	why := "## Functions\n\n- F1: `cartKey` leaves `updated_at` out so that a retry keeps its key. [F1#1]\n- F2: tests the key, because \"the queued copy stayed\". [F2#1][S2]\n- F9: nothing. [F1#1]\n"
+	got = strings.Join(c.problems(why), "\n")
+	if !strings.Contains(got, "F1 gives a reason without the source") || strings.Contains(got, "F2 gives a reason") || !strings.Contains(got, "F9 names no function") {
+		t.Errorf("reasons:\n%s", got)
+	}
+	var w bytes.Buffer
+	WriteSummary(&w, &Data{Summary: s, Fns: []*Fn{{ID: "F1", File: "cart.ts", Fn: "cartKey"}, {ID: "F2", File: "cart.test.ts", Fn: "keyTest"}}}, "o/r#1")
+	if !strings.Contains(w.String(), "## Functions\n\n- cartKey (cart.ts): `cartKey` leaves `updated_at` out of the hash.\n") {
+		t.Errorf("text:\n%s", w.String())
+	}
+}
+
+// A Functions line may not claim that nothing else is there: #298 said "setup creates only doFetch" where base was
+// still created. A condition ("only when") passes; a word that still claims it after the retry leaves its sentence,
+// and a sentence about level 1 or the diff goes.
+func TestFunctionLineOverclaims(t *testing.T) {
+	for in, want := range map[string]string{
+		"setup creates only `doFetch` and `reader`.":  "only",
+		"`mint(id)` returns `config.mint` directly.":  "directly",
+		"It retries only when `res.status` is 429.":   "",
+		"It not only retries, it logs.":               "",
+		"`justOnce` is set.":                          "",
+		"It simply passes `line` to `notifySubject`.": "simply",
+	} {
+		if got := overclaim(in); got != want {
+			t.Errorf("overclaim(%q) = %q, want %q", in, got, want)
+		}
+	}
+	c := newSumCheck(map[string]*sumEntry{"F1#1": {code: "doFetch reader base"}}, []string{"F1#1"}, "+doFetch reader base\n", "", nil)
+	ans := sumAnswer + "\n## Functions\n\n- F1: Only `doFetch` is new. It creates only `doFetch` and `reader`. Level 1 also lists `base`. [F1#1]\n"
+	got := strings.Join(c.problems(ans), "\n")
+	for _, p := range []string{`F1 says "Only"`, "F1 talks of level 1", "F1 has 3 sentences"} {
+		if !strings.Contains(got, p) {
+			t.Errorf("want %q in the problems:\n%s", p, got)
+		}
+	}
+	s := ParseSummary(ans)
+	dropFacts(s, c)
+	if len(s.Fns) != 1 || s.Fns[0].Text != "`doFetch` is new. It creates `doFetch` and `reader`." || len(s.Fns[0].Cites) == 0 {
+		t.Errorf("fns: %+v", s.Fns[0])
+	}
+	for in, want := range map[string]string{
+		"Only the comment above `factsOf` changed.": "The comment above `factsOf` changed.",
+		"It returns `x` directly.":                  "It returns `x`.",
+		"`onlyOnce` is just set.":                   "`onlyOnce` is set.",
+		// the condition "only if" stays; the later overclaim goes
+		"Retries only if `ok` is false, and returns only the token.": "Retries only if `ok` is false, and returns the token.",
+	} {
+		if got := unclaim(in); got != want {
+			t.Errorf("unclaim(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A function whose only change is a comment has no changed entry, but its comment is a source: it needs a line.
+func TestCommentOnlyFunctionLine(t *testing.T) {
+	d := fixture()
+	d.Base = d.Head // the level-1 lines and the code read the same
+	d.Added, d.Deleted, d.Hunks, d.P2B, d.H2B = nil, nil, nil, nil, levels.IntMap{1: 1, 2: 2, 3: 3, 4: 4}
+	if bl, _ := summaryBlocks([]*levels.Data{d}); len(bl[0].changed) != 0 {
+		t.Fatalf("changed: %v", bl[0].changed)
+	}
+	ans := "In short: A comment explains the limit. [S1]\n\n## The limit is explained\n\nA comment now says why the limit is low. [S1]\n"
+	b := builder(t, nil)
+	b.Model = &sumAnswers{list: []string{ans, ans}}
+	src := []Source{{ID: "S1", Name: "comment added in f", Text: "keep it low for the API", Fn: d.File + "\x00" + d.Fn}}
+	s := b.BuildSummary([]*levels.Data{d}, "", "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,2 @@\n+// keep it low for the API\n", src)
+	if got := strings.Join(s.Summary.Problems, " "); !strings.Contains(got, `no line under "## Functions": F1`) {
+		t.Errorf("problems: %s", got)
 	}
 }

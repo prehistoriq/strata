@@ -34,7 +34,6 @@ var (
 	reNoTag    = regexp.MustCompile(`\bno\s+<?([a-z][\w-]*)>?`)
 	reReturnSt = regexp.MustCompile(`^\s*return\b`)
 	reIfWord   = regexp.MustCompile(`\bif\b`)
-	reCallHead = regexp.MustCompile(`^(?:await\s+)?([A-Za-z_$][\w$.]*)\s*\(`)
 )
 
 func lastPart(x string) string {
@@ -43,8 +42,8 @@ func lastPart(x string) string {
 }
 
 // OwnSide is the problems with what one line says about its own side: words that compare with the other version,
-// a "no <tag>" for a tag the code has, a "return" over code that does not return, and an "x = f(...)" whose x is not
-// assigned or whose f is not called in the code under the line.
+// a "no <tag>" for a tag the code has, a "return" over code that does not return, an "x = …" whose x is not
+// assigned, and a call or an object key the code under the line does not have.
 func OwnSide(ctx *Ctx, text string, lines []string, s, e int) []string {
 	x := ctx.Lex
 	var problems []string
@@ -97,13 +96,34 @@ func OwnSide(ctx *Ctx, text string, lines []string, s, e int) []string {
 		}
 		if len(lhs) > 0 {
 			problems = append(problems, fmt.Sprintf(`assigns %s, which the code under it does not assign; use the real name or plain words`, quoteAll(lhs)))
-		}
-		rhs := js.TrimStart(m[2])
-		if f := reCallHead.FindStringSubmatch(rhs); f != nil && lastPart(f[1]) != "" && !has(lastPart(f[1])) { // "v.(T)" is no call
-			problems = append(problems, fmt.Sprintf(`calls "%s(...)", which the code under it does not call`, f[1]))
+		} else if to, f, other := callTarget(js.Trim(m[1]), m[2], code); other != "" {
+			problems = append(problems, fmt.Sprintf(`assigns %s(…) to "%s", but the code under it assigns it to "%s"; use that name`, f, to, other))
 		}
 	}
-	return problems
+	return append(problems, honestProblems(x, text, under)...)
+}
+
+var reLeadCall = regexp.MustCompile(`^\s*(?:await\s+)?((?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*))\s*\(`)
+
+// callTarget is for a line "to = f(…)" whose code assigns f(…) to one other name and never to "to": the name f
+// and that other name. "latest = useRef(…)" over "const latest = {…}; const now = useRef(latest)" gives
+// useRef and now. A line with several names, or code that assigns f(…) to no plain name, gives "".
+func callTarget(to, rhs, code string) (string, string, string) {
+	c := reLeadCall.FindStringSubmatch(rhs)
+	if c == nil || strings.Contains(to, ",") {
+		return "", "", ""
+	}
+	re := regexp.MustCompile(`(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*:?=\s*(?:await\s+)?(?:[A-Za-z_$][\w$]*\.)*` + regexp.QuoteMeta(c[2]) + `\s*[(<]`)
+	var names []string
+	for _, m := range re.FindAllStringSubmatch(code, -1) {
+		if !js.Contains(names, m[1]) {
+			names = append(names, m[1])
+		}
+	}
+	if len(names) != 1 || names[0] == lastPart(to) {
+		return "", "", ""
+	}
+	return to, c[1], names[0]
 }
 
 // returnsAt reports that the code at s..e returns at its top level: a return, or an if that may hold one, among the
@@ -249,13 +269,24 @@ func PlainWords(text string, ctx *Ctx) string {
 
 // EnforceNames is the last guarantee for rule 3 and the spans: a line that still leaves out what changed under it
 // gets the values and names as a code comment.
+//
+// Lines over the same code (the children of one JSX line) share what they show: a name one of them shows, or the
+// comment one of them got, is not added again on its siblings.
 func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
+	shown := map[[2]int]string{}
+	count := map[[2]int]int{}
+	for _, l := range lines {
+		shown[[2]int{l.S, l.E}] += " " + l.Text
+		count[[2]int{l.S, l.E}]++
+	}
 	for _, l := range lines {
 		if l.Fixed {
 			continue
 		}
+		at := [2]int{l.S, l.E}
+		text := shown[at]
 		// changed spans first: the value as it is on this side, no +/−
-		under, missing := MissingSpans(ctx.Lex, ctx.Spans, l.Text, l.S, l.E)
+		under, missing := MissingSpans(ctx.Lex, ctx.Spans, text, l.S, l.E)
 		ks := 1
 		if need >= 2 {
 			ks = 3
@@ -269,7 +300,7 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 					break
 				}
 				for _, t := range sp.need() {
-					if !HasTok(l.Text, t) {
+					if !HasTok(text, t) {
 						tags = append(tags, t)
 					}
 				}
@@ -279,9 +310,19 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 		k := min(need, len(req))
 		var have []string
 		for _, t := range req {
-			if Mentions(l.Text, t) {
+			if Mentions(text, t) {
 				have = append(have, t)
 			}
+		}
+		// a line whose siblings show a changed name or span for it is as settled as one with its own comment: a
+		// rebuild keeps it. One that leans on no sibling keeps every check a rebuild makes
+		if count[at] > 1 && !l.Named {
+			_, own := MissingSpans(ctx.Lex, ctx.Spans, l.Text, l.S, l.E)
+			leans := len(own) > len(missing)
+			for _, t := range req {
+				leans = leans || Mentions(text, t) && !Mentions(l.Text, t)
+			}
+			l.Named = leans
 		}
 		if len(have) < k {
 			sign := "+"
@@ -303,6 +344,7 @@ func EnforceNames(ctx *Ctx, codeLines []string, lines []*Line, need int) {
 		if len(tags) > 0 {
 			l.Text = l.Text + "  # " + strings.Join(tags, ", ")
 			l.Named = true
+			shown[at] += " " + strings.Join(tags, " ")
 		}
 	}
 }
@@ -313,7 +355,83 @@ var (
 	reCommaName = regexp.MustCompile(`([A-Za-z_$][\w$]{2,})\s*,|,\s*([A-Za-z_$][\w$]{2,})`)
 	reRetThrow  = regexp.MustCompile(`^\s*(return|throw)\b`)
 	reTailParts = regexp.MustCompile(`^(.*?)(:?)(\s+#.*)?$`)
+	reAttrAll   = regexp.MustCompile(`[A-Za-z][\w-]*=\{[A-Za-z_$][\w$.]*\}`)
 )
+
+// insertAfterLike puts an attribute w into to where from has it: after the word that comes before it in from,
+// when to has that word once ("<button onAt" takes aria-pressed={on} after "<button"). A plain name is not
+// placed: it goes at the end, as a list item.
+func insertAfterLike(to, from, w string) (string, bool) {
+	if !reAttrAll.MatchString(w) {
+		return "", false
+	}
+	i := strings.Index(from, " "+w)
+	if i < 0 {
+		return "", false
+	}
+	f := strings.Fields(from[:i])
+	if len(f) == 0 {
+		return "", false
+	}
+	prev := f[len(f)-1]
+	if strings.Count(to, prev+" ") != 1 {
+		return "", false
+	}
+	j := strings.Index(to, prev+" ") + len(prev)
+	return to[:j] + " " + w + to[j:], true
+}
+
+var reListName = regexp.MustCompile(`[A-Za-z_$][\w$.]*`)
+
+// insertInList puts w into a list the line shows next to the name it sits by on the other side: "username" from
+// "{username, content}" goes before "content" in "{content with repo}", and "headers" from "html, text, headers"
+// after "text" in "html, text". It reports false when the neighbour is not in the line once, as a list item.
+func insertInList(to, from, w string) (string, bool) {
+	names := reListName.FindAllStringIndex(from, -1)
+	at := -1
+	for k, m := range names {
+		if from[m[0]:m[1]] == w {
+			at = k
+		}
+	}
+	if at < 0 {
+		return "", false
+	}
+	once := func(n string) []int {
+		locs := regexp.MustCompile(`(^|[^\w$.])(`+regexp.QuoteMeta(n)+`)([^\w$(]|$)`).FindAllStringSubmatchIndex(to, -1)
+		if len(locs) != 1 {
+			return nil
+		}
+		return locs[0][4:6]
+	}
+	opens := func(s string) bool {
+		s = strings.TrimRight(s, " ")
+		return s != "" && strings.ContainsAny(s[len(s)-1:], "{([,")
+	}
+	closes := func(s string) bool {
+		s = strings.TrimLeft(s, " ")
+		return s == "" || strings.ContainsAny(s[:1], ",})]")
+	}
+	// the name right after w, when a comma parts them and it is a whole item in both lists: w goes before it
+	if at+1 < len(names) {
+		m := names[at+1]
+		if gap := strings.TrimSpace(from[names[at][1]:m[0]]); gap == "," && closes(from[m[1]:]) {
+			if loc := once(from[m[0]:m[1]]); loc != nil && opens(to[:loc[0]]) {
+				return to[:loc[0]] + w + ", " + to[loc[0]:], true
+			}
+		}
+	}
+	// the name right before w: w goes after it, when a list goes on there
+	if at > 0 {
+		m := names[at-1]
+		if gap := strings.TrimSpace(from[m[1]:names[at][0]]); gap == "," && opens(from[:m[0]]) {
+			if loc := once(from[m[0]:m[1]]); loc != nil && closes(to[loc[1]:]) {
+				return to[:loc[1]] + ", " + w + to[loc[1]:], true
+			}
+		}
+	}
+	return "", false
+}
 
 // AlignWording is part of "a difference in wording must be a difference in code". For each changed group of a
 // level, a name that one side's text shows and the other's does not, while the code under both sides has it, is
@@ -327,6 +445,13 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 		for _, t := range sp.Toks {
 			changedVals[t] = true
 		}
+	}
+	// a name is code, not a word in a string or a comment: "seen signed out" in a message holds no name signed
+	codeOf := func(c string) string {
+		if x.Strip == nil {
+			return c
+		}
+		return x.Strip(c)
 	}
 	// names on unchanged code under the group: head lines that map to base (h2b) and are inside a base member too
 	keptIds := func(bs, hs []*Line) map[string]bool {
@@ -344,7 +469,7 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 					}
 				}
 				if in {
-					for _, w := range reWordsAll.FindAllString(lineAt(headLines, n), -1) {
+					for _, w := range reWordsAll.FindAllString(codeOf(lineAt(headLines, n)), -1) {
 						out[w] = true
 					}
 				}
@@ -381,7 +506,8 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 				out = append(out, w)
 			}
 		}
-		return out
+		// an attribute as the code writes it (aria-pressed={on}) is one name too
+		return append(out, reAttrAll.FindAllString(t, -1)...)
 	}
 	wordsIn := func(t string) map[string]bool {
 		out := map[string]bool{}
@@ -412,15 +538,16 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 				toLines  []string
 				tag      string
 			}{{bs, hs, headLines, "head"}, {hs, bs, baseLines, "base"}} {
-				have := wordsIn(texts(dir.to))
+				toText := texts(dir.to)
+				have := wordsIn(toText)
 				added := 0
 				for _, w := range named(texts(dir.from)) {
 					// only a name both versions hold on the same unchanged code, never a value that changed (a span)
-					if added >= 2 || have[w] {
+					if added >= 2 || have[w] || reAttrAll.MatchString(w) && strings.Contains(toText, w) {
 						continue
 					}
 					ok := true
-					for _, x := range strings.Split(w, ".") {
+					for _, x := range reWordsAll.FindAllString(w, -1) {
 						if !kept[x] || changedVals[x] {
 							ok = false
 						}
@@ -428,13 +555,19 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 					if !ok {
 						continue
 					}
-					// a return or throw line names values, not steps: adding a name there would claim it is returned
+					// a return or throw line names values, not steps: adding a name there would claim it is returned,
+					// unless the other side's return names it too, over the same unchanged code
+					fromRet := false
+					for _, f := range dir.from {
+						fromRet = fromRet || reRetThrow.MatchString(f.Text) && wordsIn(f.Text)[w]
+					}
 					var l *Line
 					for _, x := range dir.to {
-						if x.AlignedBefore || reRetThrow.MatchString(x.Text) {
+						if x.AlignedBefore || reRetThrow.MatchString(x.Text) && !fromRet {
 							continue
 						}
-						if js.HasWord(strings.Join(slice(dir.toLines, x.S, x.E), "\n"), w) {
+						under := codeOf(strings.Join(slice(dir.toLines, x.S, x.E), "\n"))
+						if reAttrAll.MatchString(w) && strings.Contains(under, w) || js.HasWord(under, w) {
 							l = x
 							break
 						}
@@ -442,8 +575,14 @@ func AlignWording(x *lang.Lexicon, lvls [][2][]*Line, d *levels.Data, below diff
 					if l == nil || l.Fixed {
 						continue
 					}
-					m := reTailParts.FindStringSubmatch(l.Text)
-					l.Text = m[1] + ", " + w + m[2] + m[3]
+					if t, ok := insertAfterLike(l.Text, texts(dir.from), w); ok {
+						l.Text = t
+					} else if t, ok := insertInList(l.Text, texts(dir.from), w); ok {
+						l.Text = t
+					} else {
+						m := reTailParts.FindStringSubmatch(l.Text)
+						l.Text = m[1] + ", " + w + m[2] + m[3]
+					}
 					l.Aligned = true
 					have[w] = true
 					added++
@@ -564,7 +703,11 @@ func FixedFromBase(lower []*Line, baseLower, baseUpper []*Line) []Fixed {
 
 var reReturnWord = regexp.MustCompile(`\breturn\b`)
 
-// LineRules is the rules for one rewritten level: short lines, one step each, and every return stays visible.
+// reThrowWord is a throw in pseudocode (raise, panic in other languages): the other way out of a function.
+var reThrowWord = regexp.MustCompile(`(?i)\b(?:throw|throws|rethrow|rethrows|raise|raises|panic|panics)\b`)
+
+// LineRules is the rules for one rewritten level: short lines, one step each, and every return and throw stays
+// visible.
 func LineRules(lines []*Line, lower []*Line, maxLen int) []string {
 	var problems []string
 	for k, l := range lines {
@@ -585,6 +728,11 @@ func LineRules(lines []*Line, lower []*Line, maxLen int) []string {
 		for i := max(l.From, 0); i <= l.To && i < len(lower); i++ {
 			if reReturnWord.MatchString(lower[i].Text) && !reReturnWord.MatchString(t) {
 				problems = append(problems, fmt.Sprintf(`line %d hides "%s" (lower line %d); a return must stay visible: keep it as its own line or say "return" in the text`, k, lower[i].Text, i))
+			}
+			// a throw is how it fails: a line over one that drops it reads as if the error went on
+			if reThrowWord.MatchString(lower[i].Text) && !reThrowWord.MatchString(t) {
+				w := strings.ToLower(reThrowWord.FindString(lower[i].Text))
+				problems = append(problems, fmt.Sprintf(`line %d hides "%s" (lower line %d); a %s must stay visible: keep it as its own line or say "%s" in the text`, k, lower[i].Text, i, w, w))
 			}
 		}
 	}
@@ -608,4 +756,44 @@ func LostWords(prior, text string) []string {
 		out = append(out, w)
 	}
 	return out
+}
+
+// SameOverSameCode gives a head line over code the change left alone the text of the base line over that same
+// code: the code reads the same, so a different text would show a change that is not there. It returns how many
+// lines it set.
+func SameOverSameCode(lvls [][2][]*Line, h2b map[int]int, added map[int]bool) int {
+	n := 0
+	for _, pair := range lvls {
+		// only a line alone over its code on both sides: several lines over one code line ("For you", if count > 0,
+		// <em> {count}) say different parts of it, and none of them stands for another
+		at := map[[2]int]*Line{}
+		bn, hn := map[[2]int]int{}, map[[2]int]int{}
+		for _, b := range pair[0] {
+			at[[2]int{b.S, b.E}] = b
+			bn[[2]int{b.S, b.E}]++
+		}
+		for _, h := range pair[1] {
+			hn[[2]int{h.S, h.E}]++
+		}
+		for _, h := range pair[1] {
+			if h.S < 1 || h.E < h.S || hn[[2]int{h.S, h.E}] > 1 {
+				continue
+			}
+			// every code line under it unchanged and in a row in base: nothing deleted between them either
+			s := h2b[h.S]
+			same := s > 0
+			for k := h.S; same && k <= h.E; k++ {
+				same = !added[k] && h2b[k] == s+k-h.S
+			}
+			r := [2]int{s, s + h.E - h.S}
+			b := at[r]
+			if !same || b == nil || bn[r] > 1 || b.Text == h.Text {
+				continue
+			}
+			h.Text = b.Text
+			h.Fixed = true
+			n++
+		}
+	}
+	return n
 }

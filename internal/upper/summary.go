@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/prehistoriq/strata/internal/diff"
@@ -21,6 +22,7 @@ var reTicked = regexp.MustCompile("`([^`]+)`")
 type Summary struct {
 	Intro    *SumLine      `json:"intro,omitempty"`
 	Sections []*SumSection `json:"sections"`
+	Fns      []*SumLine    `json:"fns,omitempty"`      // one line per changed function (Fn set): what changed, and why when the authors say
 	Problems []string      `json:"problems,omitempty"` // checks the final answer still fails
 	LeftOut  []string      `json:"leftOut,omitempty"`  // files whose diff did not fit in the room left ("(cut)": partly read)
 	NoLevels []string      `json:"noLevels,omitempty"` // functions (ids) whose level 1 did not fit in the prompt
@@ -39,7 +41,8 @@ type SumSection struct {
 // SumLine is one paragraph, Before/Now line or bullet of the summary.
 type SumLine struct {
 	raw   string // the line as the model wrote it, with its citations, without its bullet or label
-	Kind  string `json:"kind"` // text, before, now, item
+	Kind  string `json:"kind"`         // text, before, now, item
+	Fn    string `json:"fn,omitempty"` // the function a line of the Functions section is about (F3)
 	Text  string `json:"text"`
 	Cites []Cite `json:"cites,omitempty"`
 }
@@ -549,6 +552,7 @@ func ParseSummary(text string) *Summary {
 	pending := "" // a Before/Now label alone on its line names the line after it, and lends it its citations
 	var pendingCites []Cite
 	pendingRaw := ""
+	inFns := false // under "## Functions": each bullet is one function's line
 	for _, raw := range strings.Split(stripFences(text), "\n") {
 		s := strings.TrimSpace(raw)
 		if s == "" || s == "---" {
@@ -574,8 +578,19 @@ func ParseSummary(text string) *Summary {
 			if strings.HasPrefix(s, "# ") && !strings.HasPrefix(s, "## ") && kind == "theme" && cur == nil && len(out.Sections) == 0 && out.Intro == nil {
 				continue // a title line
 			}
+			inFns = strings.TrimRight(low, ": ") == "functions"
+			if inFns {
+				cur = nil
+				continue
+			}
 			cur = &SumSection{raw: strings.TrimRight(markText(s), ":"), Kind: kind, Heading: strings.TrimRight(plain, ":"), Cites: cites, Lines: []*SumLine{}}
 			out.Sections = append(out.Sections, cur)
+			continue
+		}
+		if inFns {
+			if l := fnLine(s); l != nil {
+				out.Fns = append(out.Fns, l)
+			}
 			continue
 		}
 		if cur == nil {
@@ -612,6 +627,22 @@ func ParseSummary(text string) *Summary {
 		cur.Lines = append(cur.Lines, l)
 	}
 	return out
+}
+
+// reFnLine is the start of a Functions bullet: "- F3: …", "- **F3** — …", "- `F3` (name): …"
+var reFnLine = regexp.MustCompile("^[-*]\\s+[*`]{0,2}(F\\d+)[*`]{0,2}(?:\\s*\\([^)]*\\)|\\s+`[^`]*`)?\\s*(?:[:\u2014\u2013-]\\s*)?")
+
+// fnLine reads one bullet of the Functions section; a line that names no function is not one.
+func fnLine(s string) *SumLine {
+	m := reFnLine.FindStringSubmatch(s)
+	if m == nil {
+		return nil
+	}
+	r := strings.TrimSpace(s[len(m[0]):])
+	if r == "" {
+		return nil
+	}
+	return &SumLine{raw: r, Kind: "item", Fn: m[1], Text: stripCites(r), Cites: citesOf(r)}
 }
 
 // dropFacts takes out of a parsed summary each sentence that states a name, number or quote the code does not hold
@@ -660,6 +691,35 @@ func dropFacts(sum *Summary, chk *sumCheck) []string {
 		}
 	}
 	sum.Sections = secs
+	var fns []*SumLine
+	for _, l := range sum.Fns {
+		// a sentence about level 1 or the diff goes, and a word that still claims nothing else is there leaves its
+		// sentence (a kept sentence takes the citations it shared with the next one, so none is left without its proof)
+		sens := splitSentences(l.raw)
+		withCites := carryCites(sens)
+		var good, own []string
+		for i, sen := range sens {
+			if reMeta.MatchString(maskTicks(stripCites(sen))) {
+				dropped = append(dropped, "dropped (talks of its inputs): "+cut(stripCites(sen), 120))
+				continue
+			}
+			good, own = append(good, unclaim(withCites[i])), append(own, unclaim(sen))
+		}
+		if len(good) == 0 {
+			continue
+		}
+		if len(good) == len(sens) {
+			good = own // nothing went: each sentence keeps the citations it was written with
+		}
+		if strings.Join(good, " ") != strings.Join(sens, " ") {
+			l.raw = strings.Join(good, " ")
+			l.Text, l.Cites = stripCites(l.raw), citesOf(l.raw)
+		}
+		if keep(l) {
+			fns = append(fns, l)
+		}
+	}
+	sum.Fns = fns
 	return dropped
 }
 
@@ -678,6 +738,12 @@ func (s *Summary) markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	if len(s.Fns) > 0 {
+		b.WriteString("## Functions\n\n")
+		for _, l := range s.Fns {
+			b.WriteString("- " + l.Fn + ": " + l.raw + "\n")
+		}
+	}
 	return b.String()
 }
 
@@ -690,6 +756,7 @@ type sumCheck struct {
 	sources string
 	file    FileFunc
 	srcIDs  map[string]bool // the authors' sources (S1, S2, …); nil when unknown
+	textFns []string        // functions whose only change may be a comment (F3): they need a Functions line too
 	fnNames string          // the built functions' names as level 1 shows them (Store.save), one per line
 	code    string          // the diff's code lines (+, - and context), without git's headers (hashes, modes, @@)
 	nums    map[string]bool // the numbers that stand alone in the code lines and the sources
@@ -889,6 +956,9 @@ type sumProblem struct {
 }
 
 // badFacts reports whether one line of an answer states something the code does not hold.
+// reTagName is an element written as its tag alone: <time>, </time>, <Ago />.
+var reTagName = regexp.MustCompile(`^</?([A-Za-z][\w.]*)\s*/?>$`)
+
 func (c *sumCheck) badFacts(line string) bool {
 	for _, p := range c.check(line, false) {
 		if p.fact {
@@ -956,7 +1026,17 @@ func (c *sumCheck) check(text string, coverage bool) []sumProblem {
 			if len(t) < 2 {
 				continue
 			}
-			if !strings.Contains(c.diff, t) && !strings.Contains(c.sources, t) && !strings.Contains(under, t) && !strings.Contains(c.fnNames, t) {
+			in := func(t string) bool {
+				return strings.Contains(c.diff, t) || strings.Contains(c.sources, t) || strings.Contains(under, t) || strings.Contains(c.fnNames, t)
+			}
+			// `<time>` names the element <time className=…> opens: its tag is in the code
+			if tag := reTagName.FindStringSubmatch(t); tag != nil {
+				t = "<" + tag[1]
+				if in(t+" ") || in(t+">") || in(t+"/") || in(t+"\n") {
+					continue
+				}
+			}
+			if !in(t) {
 				add(true, "`%s` is not in the code", m[1])
 			}
 		}
@@ -998,6 +1078,9 @@ func (c *sumCheck) check(text string, coverage bool) []sumProblem {
 			miss = append(miss, k)
 		}
 	}
+	if coverage {
+		out = append(out, c.fnProblems(text)...)
+	}
 	if len(miss) > 0 {
 		n := len(miss)
 		more := ""
@@ -1008,6 +1091,133 @@ func (c *sumCheck) check(text string, coverage bool) []sumProblem {
 		out[len(out)-1].n = n
 	}
 	return out
+}
+
+// reOverclaim is a word that claims nothing else is there ("creates only doFetch", "returns config.mint directly"):
+// a Functions line sits over the function's rows, and a reader takes it as checked, but no check can prove a
+// "nothing else". "Only if" and "only when" state a condition and pass.
+var (
+	reOverclaim = regexp.MustCompile(`(?i)\b(only|directly|just|solely|merely|simply|entirely|exclusively)\b`)
+	reOnlyIf    = regexp.MustCompile(`(?i)^only\s+(if|when|while|after|before|once|until|unless)\b|^(?i:not)\s+only$`)
+)
+
+// overclaim is the first word of a Functions line that claims nothing else is there, or "".
+func overclaim(text string) string {
+	if at := overclaimAt(text); at != nil {
+		return maskTicks(text)[at[0]:at[1]]
+	}
+	return ""
+}
+
+// overclaimAt is where overclaim's word stands in text, or nil: unclaim takes out that word and no other ("only
+// if" earlier in the sentence is a condition, and stays).
+func overclaimAt(text string) []int {
+	t := maskTicks(text)
+	for _, m := range reOverclaim.FindAllStringIndex(t, -1) {
+		w := t[m[0]:m[1]]
+		rest := t[m[0]:]
+		before := strings.Fields(t[:m[0]])
+		prev := ""
+		if len(before) > 0 {
+			prev = before[len(before)-1]
+		}
+		if reOnlyIf.MatchString(rest) || reOnlyIf.MatchString(prev+" "+w) {
+			continue
+		}
+		return m
+	}
+	return nil
+}
+
+// unclaim takes each overclaiming word out of a sentence ("Only the comment changed." reads "The comment
+// changed."): what is left says less, and still holds, where dropping the sentence would leave the one after it
+// pointing at nothing ("It now begins: …").
+func unclaim(sen string) string {
+	for at := overclaimAt(sen); at != nil; at = overclaimAt(sen) {
+		w := maskTicks(sen)[at[0]:at[1]]
+		head, tail := strings.TrimRight(sen[:at[0]], " "), strings.TrimLeft(sen[at[1]:], " ")
+		if strings.TrimSpace(head) == "" && tail != "" && unicode.IsUpper([]rune(w)[0]) {
+			r := []rune(tail)
+			r[0] = unicode.ToUpper(r[0])
+			tail = string(r)
+		}
+		switch {
+		case head == "":
+			sen = tail
+		case tail == "" || strings.ContainsAny(tail[:1], ".,;:!?)"):
+			sen = head + tail
+		default:
+			sen = head + " " + tail
+		}
+	}
+	return sen
+}
+
+// reMeta is a sentence about the summary's inputs rather than the code ("Level 1 also lists aria-pressed, which
+// the diff does not show"): the reader never sees level 1 by that name, and such a sentence argues with the rows
+// under it.
+var reMeta = regexp.MustCompile(`(?i)\blevel[ -]?(1|one|2|two|3|three)\b|\bthe diff\b`)
+
+// reReason is a line that gives a reason: under Functions, only the authors' words may.
+var reReason = regexp.MustCompile(`(?i)\b(because|so that|in order to|to avoid|to prevent|to fix|to stop|to ensure|to make sure)\b`)
+
+// fnProblems checks the Functions section: one line for every function with a changed level-1 entry, none for a
+// function that does not exist, and a reason only with the source that states it.
+func (c *sumCheck) fnProblems(text string) []sumProblem {
+	var out []sumProblem
+	need, order := map[string]bool{}, []string{}
+	for _, k := range c.changed {
+		f := k[:strings.Index(k, "#")]
+		if !need[f] {
+			need[f] = true
+			order = append(order, f)
+		}
+	}
+	for _, f := range c.textFns {
+		if !need[f] {
+			need[f] = true
+			order = append(order, f)
+		}
+	}
+	have := map[string]bool{}
+	for _, l := range ParseSummary(text).Fns {
+		if !need[l.Fn] && !c.isFn(l.Fn) {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s names no function of level 1", l.Fn)})
+		}
+		have[l.Fn] = true
+		if w := overclaim(l.Text); w != "" {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s says %q, which claims nothing else is there; say what the code does and leave out what it does not (line: %s…)", l.Fn, w, cut(l.Text, 60))})
+		}
+		if reMeta.MatchString(maskTicks(l.Text)) {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s talks of level 1 or the diff; say what the code does, in the function's own terms (line: %s…)", l.Fn, cut(l.Text, 60))})
+		}
+		if n := len(splitSentences(l.raw)); n > 2 {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s has %d sentences; keep it to one or two, the changes a reader should look for first (line: %s…)", l.Fn, n, cut(l.Text, 60))})
+		}
+		if reReason.MatchString(l.Text) && !slices.ContainsFunc(l.Cites, func(ct Cite) bool { return ct.Source != "" }) {
+			out = append(out, sumProblem{msg: fmt.Sprintf("the Functions line for %s gives a reason without the source that states it: quote the authors' words with [S#], or say only what changed (line: %s…)", l.Fn, cut(l.Text, 60))})
+		}
+	}
+	var miss []string
+	for _, f := range order {
+		if !have[f] {
+			miss = append(miss, f)
+		}
+	}
+	if len(miss) > 0 {
+		out = append(out, sumProblem{msg: "these changed functions have no line under \"## Functions\": " + firstNames(miss, 40), n: len(miss)})
+	}
+	return out
+}
+
+// isFn reports whether a function id (F3) has entries in the prompt.
+func (c *sumCheck) isFn(f string) bool {
+	for k := range c.entries {
+		if strings.HasPrefix(k, f+"#") {
+			return true
+		}
+	}
+	return false
 }
 
 func cut(s string, n int) string {
@@ -1241,6 +1451,17 @@ func (b *Builder) BuildSummary(funcs []*levels.Data, title, patch string, source
 	for _, s := range sources {
 		chk.srcIDs[s.ID] = true
 	}
+	// a function with an added comment or a changed doc comment needs a line, even when its code did not change
+	built := map[string]bool{}
+	for _, bl := range blocks {
+		built[bl.id] = !slices.Contains(noLevels, bl.id)
+	}
+	for i, d := range funcs {
+		F := "F" + strconv.Itoa(i+1)
+		if built[F] && slices.ContainsFunc(sources, func(s Source) bool { return s.Fn == d.File+"\x00"+d.Fn }) {
+			chk.textFns = append(chk.textFns, F)
+		}
+	}
 	text, ok := b.askText("summary", prompt, &out.Stats)
 	if !ok {
 		b.log("summary: the model call failed: %s", text)
@@ -1328,6 +1549,9 @@ func (b *Builder) BuildSummary(funcs []*levels.Data, title, patch string, source
 		for _, l := range sec.Lines {
 			resolve(l.Cites)
 		}
+	}
+	for _, l := range out.Summary.Fns {
+		resolve(l.Cites)
 	}
 	out.Summary.Problems = left
 	if out.Summary.Intro != nil {

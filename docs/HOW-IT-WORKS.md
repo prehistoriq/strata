@@ -176,6 +176,10 @@ phrase. Thus unchanged code reads the same in both versions. For a run of statem
 difference in comments, in layout or in the comma after the last argument is not a difference in code.
 A condition or a loop head is compared as text; only the amount of white space does not count.
 
+For a head slot whose code changed, the builder shows the model the phrase of the base slot over the same code. The
+model keeps its words and changes only what the code change needs (rule "Base words", section 5). A reader then sees
+one line edited, not a new line.
+
 The builder also cuts the two versions alike (`internal/engine/align.go`). A line that only one version has reads as a
 change, so a difference in the cut must come from a difference in the code:
 
@@ -202,7 +206,9 @@ change, so a difference in the cut must come from a difference in the code:
 5. The builder takes the indentation of each new line from the lower lines. It does not use the model's indentation.
 
 For head, the builder first copies each base line that covers unchanged lower lines. The model writes only the
-other lines. It starts from the words of the base lines.
+other lines. For each group of lower lines it writes, the builder shows the base lines over the same code, or says
+that the code is new. The model keeps the words of the base lines and changes only what the code change needs (rule
+"Base words", section 5).
 
 If the lower level has three lines or fewer, the builder does not ask the model. Each lower line becomes one line of
 the level.
@@ -216,7 +222,7 @@ The builder checks the structure first:
 
 1. Each lower line is covered once, in order.
 2. A line that covers a block header covers the whole block, or only the header.
-3. Each `return` of the lower level stays visible.
+3. Each `return` and each throw (`throw`, `raise`, `panic`) of the lower level stays visible.
 4. A line is not too long, and it has only one step.
 
 Then the builder checks the text of each line with the rules (section 5).
@@ -224,13 +230,27 @@ Then the builder checks the text of each line with the rules (section 5).
 If an answer breaks a rule, the builder sends the problems back to the model. If the last answer still breaks a
 rule, the builder keeps the best answer and repairs it (section 4.6).
 
-### 4.6 Repair the problems that stay
+### 4.6 Check the meaning, then repair the problems that stay
 
-After all retries, the builder applies these repairs in this order:
+The rules check names, calls and keys, but not meaning. A line can name only real code and still say something
+false: `<time> with text, tip` where `tip` comes after `</time>`, or `else false` over `: ""`. So when every level
+is written, the builder sends the model one more request for each side of the function. The request has the code
+and every line the model wrote for that side, at all three levels, with the code lines under each line. The model
+answers with the lines that are false and a corrected text for each, changed in as few words as make it true. A line
+that only leaves something out is not false. The builder takes each correction, logs it, and caches the answer. A
+line copied from the other side is not checked. A line kept from an earlier build is checked only when that build
+did not check it.
+
+Then the builder applies these repairs in this order, to the corrected lines as to all others:
 
 1. A code-like name that is not in the code becomes plain words. For example, `parseHeaders(a, b)` becomes
    `parse headers of a, b`.
-2. An invented call in `x = f(args)` becomes `x = f of args`.
+2. An invented call, `f(args)` where the code under the line never calls `f`, becomes `f of args`. An object key
+   that the code under the line does not write as a key leaves its `{…}`. A `key: value` whose value the code
+   never gives that key becomes the bare key. A call whose arguments are not a call of `f` in the code keeps the
+   leading ones that are and shows `…` for the rest: `fail(400)` over `fail(400, message)` reads `fail(400, …)`, and
+   `setGo(sha)` over `setGo({ sha })` reads `setGo(…)`. An argument matches when it is written as the code writes
+   it (a string may drop its quotes, a template its `${}`), or in words whose names are all in that argument.
 3. A dropped operator is added as a comment, for example `# !opts.dryRun`.
 4. A changed value or name that the line does not show is added as a comment, for example `# DEFAULT_TIMEOUT`.
 5. In a changed group, one side can show a name that the other side hides. If the unchanged code of both sides
@@ -255,10 +275,12 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    the same, but the code under it changed), regrouped (the same code, split into lines differently) or
    unchanged. In the JSON, a citation of `F3#2` is `{ fn: "F3", entry: 1 }`: entry indexes count from 0.
 2. One model call gets these entries, the diff of the change and the authors' words (PR title and body, commit
-   messages, changed doc comments). The diff holds the files' raw bytes: a `textconv` filter (git-crypt, say) does
+   messages, changed doc comments, comments added inside a function). The diff holds the files' raw bytes: a `textconv` filter (git-crypt, say) does
    not run, so its plain text never reaches the model. Lock files are left out of the diff. A change with no built function (only SQL
    or config, say) gets a summary from its diff alone. The model writes an "In short" sentence, 2 to 6 themes with
-   Before/Now lines, review points and other changes. Each sentence ends with its citations: `[F3#2]`,
+   Before/Now lines, review points, other changes and a Functions section: one line per function with a changed,
+   new, removed or below entry, saying what changed in it, and why only when the authors' words say so
+   (`summary.fns`, each line with its function's id in `fn`). Each sentence ends with its citations: `[F3#2]`,
    `[path:12-30]` (lines 12 to 30 of the file at the head commit), `[path]` (the whole file) or `[S2]` (the
    source with id `S2` in `intent.sources`).
 3. The whole prompt has a budget of 400,000 bytes. When level 1 and the authors' words alone are too long,
@@ -280,6 +302,12 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    - no sentence reads broken once its citations are removed: a citation is not used as a word ("as the authors
      warn in [S2].", "as [S2] says");
    - each changed, new, removed and below entry is cited;
+   - each function with such an entry, or with an added comment or changed doc comment among the sources, has
+     a line under Functions; no line names a function that does not exist,
+     and a line that gives a reason ("because", "so that", "to avoid", …) cites the source that states it;
+   - no Functions line says "only", "directly", "just", "simply" or a word like them, which claims that nothing
+     else is there ("only if" and "only when" state a condition and pass). A sentence that still says one after
+     the retry is dropped;
    - the answer has its shape: an "In short:" sentence, at least one theme section under a heading, and no fenced
      code block (these three are its shape problems).
 
@@ -295,7 +323,7 @@ Every sentence in it rests on level-1 entries, diff lines or the authors' words,
    are `summary.problems`: those of the text that is kept, then each dropped sentence. A theme left without lines
    is not shown. The text view only counts them, in its last line (step 5).
 5. The text view shows "In short", then the themes with their Before/Now lines, the review points and the other
-   changes, without the citations. When the summary left something out, one last line says what, in counts
+   changes, then each function's line under its name and file, without the citations. When the summary left something out, one last line says what, in counts
    (`(not shown: 1 file over the size limit, 1 lock file, 2 unchecked claims removed; see -o json)`); the names
    and the problems are in the JSON (`upper.summary`).
 6. The build is kept without a summary when:
@@ -326,6 +354,7 @@ Each rule checks one line against the code under it.
 | Written operators | write `??` only if the code has `??` | `cursor ?? start` when the code uses `!== undefined` |
 | Other version | not show a value that only the other version has | `cursor undefined` on the new side |
 | Earlier words | keep the words of the earlier line, when it rewrites a frozen line | a store step that disappears |
+| Base words | in a changed group, keep the base line's words in their order, except words the change took out of the code; one word may go. Nor name code that did not change and the base line leaves out (it would read as new). Soft: asked in the first two answers only, after every other rule passes | `message mentioning discordId` becomes `mention of discordId` |
 
 The rules check text with patterns and token lists. They do not check meaning.
 

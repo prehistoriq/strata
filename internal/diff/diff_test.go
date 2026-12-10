@@ -130,6 +130,21 @@ func TestGroupRows(t *testing.T) {
 	}
 }
 
+// Code added inside an old line leaves no changed old row: the old line shows anyway, so the new row has a
+// before (PR 283's Invented: "<PullPage>" gained "signed={pasted}").
+func TestGroupRowsShowsTheOldLine(t *testing.T) {
+	b0 := L(0, "return <DevFrame> with <PullPage>, then <Links>")
+	h0, h1, h2 := L(0, "return:"), L(0, "<DevFrame> with <PullPage signed={pasted}>"), L(0, "<Links>")
+	e := &Entry{Op: Changed, B: b0, H: h1, Bs: []*Line{b0}, Hs: []*Line{h0, h1, h2}, CtxB: map[int]bool{0: true}, CtxH: map[int]bool{0: true, 2: true}}
+	var got []string
+	for _, r := range GroupRows(e) {
+		got = append(got, r.Mark)
+	}
+	if want := []string{"−", "≡", "+", "≡"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("marks %v, want %v", got, want)
+	}
+}
+
 func TestTextDiff(t *testing.T) {
 	cases := []struct {
 		b, h  []*Line
@@ -174,5 +189,24 @@ func TestTextDiff(t *testing.T) {
 	c := Diff([]*Line{{Code: true, Text: "a(1)"}}, []*Line{{Code: true, Text: "a(2)"}}, true, nil, nil)
 	if sorted(ops(c)) != "+-" {
 		t.Fatal(ops(c))
+	}
+}
+
+// A line split in two: the old "<span> head" row and the new one read the same, so they show once, though the
+// new one's code maps to nothing (PR 299's Commits: "{c.sha === head && <span>head</span>}" wrapped).
+func TestTwinJoinsItsGroup(t *testing.T) {
+	B := []*Line{L(0, "if c.sha === head:", 78), L(1, `<span> "head"`, 78)}
+	H := []*Line{L(0, "if c.sha === head:", 79), L(1, `<span> "head"`, 80)}
+	d := &levels.Data{Hunks: []levels.Hunk{{Os: 78, Oc: 1, Ns: 79, Nc: 3}}, H2B: levels.IntMap{}, P2B: levels.IntMap{79: 78}}
+	e := Diff(B, H, false, always, CorrFrom(d))
+	if len(e) != 1 || len(e[0].HsOr()) != 2 {
+		t.Fatalf("%s", ops(e))
+	}
+	var got []string
+	for _, r := range GroupRows(e[0]) {
+		got = append(got, r.Mark)
+	}
+	if want := []string{"•", "•"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("marks %v, want %v", got, want)
 	}
 }

@@ -42,6 +42,9 @@ type Lexicon struct {
 	LineComments func(code string) string                           // no line comments
 	Strings      func(code string, repl func(string) string) string // every string literal replaced
 	Strip        func(code string) string                           // no comments, no strings
+	// Interp finds the code inside a string (TypeScript's `…${x}…`): its group 1 is code, whose names count as
+	// code names. Nil for a language without it.
+	Interp *regexp.Regexp
 
 	Operators    func(line string) []Op // the operators a line that names their operand must keep
 	OpForms      map[string]string      // how the text may write an operator, for the model, by Op.Op (and "wrong??")

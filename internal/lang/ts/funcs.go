@@ -298,11 +298,16 @@ func (S *Source) sigParams(f *N) string {
 				case "shorthand_property_identifier_pattern":
 					names = append(names, S.T(e))
 				case "pair_pattern":
+					// the caller writes the key; the local name follows it, so "onChoose: setChosen" names both
 					v := e.F("value")
 					if v != nil && v.Kind == "assignment_pattern" {
 						v = v.F("left")
 					}
-					names = append(names, S.T(v))
+					k, local := S.T(e.F("key")), S.T(v)
+					if k != local && v != nil && v.Kind == "identifier" {
+						k += ": " + local
+					}
+					names = append(names, k)
 				case "object_assignment_pattern":
 					names = append(names, S.T(e.F("left")))
 				case "rest_pattern":

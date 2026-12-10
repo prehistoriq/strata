@@ -25,6 +25,9 @@ var reNum = regexp.MustCompile(`(?m)^\s*(\d+)  `)
 
 func (f *fake) Ask(prompt string) (string, float64, error) {
 	f.calls++
+	if strings.HasPrefix(prompt, "You check a ") {
+		return "[]", 0.01, nil // every line is true
+	}
 	if strings.Contains(prompt, "mapping slot id to phrase") {
 		out := map[string]string{}
 		for _, m := range reSlot.FindAllStringSubmatch(prompt, -1) {

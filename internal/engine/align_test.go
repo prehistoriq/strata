@@ -273,6 +273,9 @@ type phraseAsker struct {
 var reSlotID = regexp.MustCompile(`(?m)^(s\d+) \(`)
 
 func (a *phraseAsker) Ask(q string) (string, float64, error) {
+	if isVerify(q) {
+		return "[]", 0, nil
+	}
 	a.prompts = append(a.prompts, q)
 	var out []string
 	for _, m := range reSlotID.FindAllStringSubmatch(q, -1) {
