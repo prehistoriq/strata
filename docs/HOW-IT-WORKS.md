@@ -101,7 +101,7 @@ These options control a build:
 
 | Provider | How the system calls the model | What you need |
 |---|---|---|
-| `claude` | It runs `claude -p`, with a one-line system prompt and without Claude Code's settings, MCP servers and slash commands. | The Claude Code CLI, with a login |
+| `claude` | It runs `claude -p`, with a one-line system prompt and without Claude Code's settings, MCP servers and slash commands. It always passes `--effort low` and sets `DISABLE_PROMPT_CACHING=1`, which turns off the Anthropic API's prompt caching. Neither setting can be changed. | The Claude Code CLI, with a login. The CLI must have the `--effort` option, or the build stops at the first call. |
 | `openrouter` | It calls the OpenRouter API. Only OpenRouter hosts that do not collect prompts can answer. | An API key in `OPENROUTER_API_KEY` |
 
 The system never puts a failed call in the cache. The type of error controls what comes next:

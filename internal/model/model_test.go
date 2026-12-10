@@ -24,6 +24,24 @@ func TestArgsLean(t *testing.T) {
 	if i := slices.Index(a, "--setting-sources"); a[i+1] != "" {
 		t.Errorf("settings are read: %v", a)
 	}
+	if i := slices.Index(a, "--effort"); i < 0 || a[i+1] != "low" {
+		t.Errorf("effort not low: %v", a)
+	}
+}
+
+// The CLI runs with prompt caching off.
+func TestAskNoCache(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho \"{\\\"result\\\":\\\"$DISABLE_PROMPT_CACHING\\\",\\\"total_cost_usd\\\":0}\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("DISABLE_PROMPT_CACHING", "0") // Ask must override an inherited value
+	a, err := (&Claude{Model: "haiku"}).Ask(context.Background(), Request{Prompt: "x"})
+	if err != nil || a.Text != "1" {
+		t.Errorf("got %q %v, want caching off", a.Text, err)
+	}
 }
 
 // An answer the CLI marks as an error is tried again, then returned as an error, never as an answer.
@@ -193,5 +211,20 @@ func TestClaudeOpenPipe(t *testing.T) {
 	t.Cleanup(func() { pipeWait = old })
 	if a, err := (&Claude{}).Ask(context.Background(), Request{}); err != nil || a.Text != "fine" {
 		t.Errorf("%q %v", a.Text, err)
+	}
+}
+
+// A CLI that does not know a flag of Args stops the build at once instead of retrying every prompt.
+func TestAskUnknownOption(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho \"error: unknown option '--effort'\" >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := (&Claude{Model: "haiku"}).Ask(context.Background(), Request{Prompt: "x"})
+	var e *Error
+	if !errors.As(err, &e) || e.Kind != Fatal || e.Began {
+		t.Errorf("got %v, want Fatal before any API call", err)
 	}
 }
